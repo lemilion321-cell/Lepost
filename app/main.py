@@ -89,10 +89,11 @@ async def manager_loop(app: FastAPI):
         try:
             active_ids = {row[0] for row in db.query(Query.id).filter_by(status="active").all()}
             tasks = app.state.tasks
-            for qid in active_ids:
-                t = tasks.get(qid)
-                if t is None or t.done():
-                          tasks[qid] = asyncio.create_task(run_query_loop(qid))
+            new_qids = [qid for qid in active_ids if tasks.get(qid) is None or tasks[qid].done()]
+            for i, qid in enumerate(new_qids):
+                if i > 0:
+                    await asyncio.sleep(0.2)  # stagger 200ms per worker biar ga flood DB sekaligus
+                tasks[qid] = asyncio.create_task(run_query_loop(qid))
             for qid in list(tasks.keys()):
                 if qid not in active_ids:
                     tasks[qid].cancel()

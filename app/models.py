@@ -32,6 +32,7 @@ engine = create_engine(
     DB_URL,
     connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {},
     pool_pre_ping=True,
+    **({} if _is_sqlite else {"pool_size": 20, "max_overflow": 30, "pool_timeout": 60}),
 )
 
 if _is_sqlite:
