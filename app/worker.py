@@ -266,8 +266,9 @@ async def _validate_token(acc: dict, qid: int):
                 _log(qid, "ERROR", f"[{acc['label']}] Token diblokir (403). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
             elif code == 429:
-                retry = res.get("message", "")
-                _log(qid, "ERROR", f"[{acc['label']}] Rate limit saat validasi token (429). {retry}. Coba lagi nanti.")
+                retry_after = res.get("retry_after") or ""
+                retry_msg = f"Coba lagi dalam {retry_after}s." if retry_after else "Coba lagi nanti."
+                _log(qid, "ERROR", f"[{acc['label']}] Rate limit saat validasi token (429). {retry_msg}")
             elif code == "NETWORK":
                 _log(qid, "ERROR", f"[{acc['label']}] Gagal konek ke Discord saat validasi: {msg}. Cek proxy/internet.")
             else:

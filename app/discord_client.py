@@ -74,11 +74,11 @@ class Discord:
                         await asyncio.sleep(wait + 0.5)
                         return await self._req(method, path, _retry + 1, **kw)
                     # Habis retry — kembalikan error dengan retry_after supaya worker bisa sleep
-                    msg = txt[:200]
+                    msg = "Rate limited"
                     try:
                         msg = json.loads(txt).get("message", msg)
                     except Exception:
-                        pass
+                        pass  # response HTML/non-JSON, pakai pesan generik
                     log.warning("Discord API %s %s -> 429 (habis retry): %s", method, path, msg)
                     return {"error": 429, "message": msg, "retry_after": wait, "body": txt}
 
