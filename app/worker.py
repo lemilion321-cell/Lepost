@@ -326,7 +326,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         # Anti-dobel per AKUN: cek apakah akun ini boleh posting ke channel ini
         if not _claim_account_channel(acc_id, cfg["channel_id"], gap):
             _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
-            return _SKIPPED  # skip, coba akun berikutnya tanpa nunggu delay
+            return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
         log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
         res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False))
@@ -527,14 +527,6 @@ async def run_query_loop(q_id: int):
                     db.close()
                 _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
                 return
-            if attempted == _SKIPPED:
-                # Akun skip karena slowmode — langsung coba akun berikutnya tanpa delay
-                turn += 1
-                # Kalau sudah muter semua akun dan semua skip, tunggu sebentar biar ga infinite loop
-                n_targets = len(cfg.get("targets") or [1])
-                if turn % max(n_targets, 1) == 0:
-                    await asyncio.sleep(10)
-                continue
             if attempted:
                 turn += 1
             _touch(q_id)
