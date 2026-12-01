@@ -181,6 +181,7 @@ def _load_cfg(q_id: int):
             "channel_name": (q.channel_name or "").lstrip("#"), "delay_sec": delay,
             "typing_sim": bool(getattr(q, "typing_sim", False)),
             "last_run": q.last_run,
+            "last_turn": int(getattr(q, "last_turn", 0) or 0),
         }
     finally:
         db.close()
@@ -197,12 +198,14 @@ def _load_acc(acc_id):
         db.close()
 
 
-def _touch(q_id: int):
+def _touch(q_id: int, turn: int = None):
     db = SessionLocal()
     try:
         q = db.get(Query, q_id)
         if q:
             q.last_run = utcnow()
+            if turn is not None:
+                q.last_turn = turn
             db.commit()
     except Exception:
         db.rollback()
@@ -394,7 +397,10 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 async def run_query_loop(q_id: int):
     log.info("Worker nyala buat Query ID %s", q_id)
     first = True   # post pertama langsung jalan, berikutnya nunggu delay
-    turn = 0       # giliran akun (mode bypass)
+    # Restore turn dari DB supaya urutan akun tidak reset setelah deploy/restart
+    _init_cfg = _load_cfg(q_id)
+    turn = _init_cfg["last_turn"] if _init_cfg else 0
+    log.info("Worker query %s: mulai dari turn %s", q_id, turn)
     validated = False  # sudah validasi token?
     last_status = "active"  # tracking status sebelumnya buat re-validasi
     last_token_hash: dict = {}  # {account_id: hash(token)} buat deteksi token berubah
@@ -529,7 +535,7 @@ async def run_query_loop(q_id: int):
                 return
             if attempted:
                 turn += 1
-            _touch(q_id)
+            _touch(q_id, turn=turn)
         except asyncio.CancelledError:
             raise
         except Exception as e:

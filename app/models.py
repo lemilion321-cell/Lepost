@@ -90,6 +90,7 @@ class Query(Base):
     status: Mapped[str] = mapped_column(String(16), default="stopped")
     last_run: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     typing_sim: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_turn: Mapped[int] = mapped_column(Integer, default=0)  # giliran akun terakhir (bypass)
 
 
 class ChannelState(Base):
@@ -139,6 +140,8 @@ def _migrate():
                 con.execute(text("ALTER TABLE queries ADD COLUMN guild_id VARCHAR(32) NOT NULL DEFAULT ''"))
             if "typing_sim" not in cols:
                 con.execute(text("ALTER TABLE queries ADD COLUMN typing_sim BOOLEAN NOT NULL DEFAULT FALSE"))
+            if "last_turn" not in cols:
+                con.execute(text("ALTER TABLE queries ADD COLUMN last_turn INTEGER NOT NULL DEFAULT 0"))
 
     if "users" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("users")}
