@@ -297,3 +297,13 @@ def health():
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def spa_fallback(path: str):
+    """Catch-all untuk SPA history routing: /dashboard, /posts, dll → index.html."""
+    # Jangan tangkap route API atau static
+    if path.startswith("api/") or path.startswith("static/") or path == "health":
+        from fastapi.responses import Response
+        return Response(status_code=404)
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})

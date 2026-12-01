@@ -174,7 +174,7 @@ async function submitLogin(e) {
     if (vl) vl.hidden = true;
     const app = document.getElementById('app');
     if (app) app.hidden = false;
-    location.hash = '#dashboard';
+    navigate('dashboard');
     boot();
   } catch (ex) {
     err.textContent = 'Login gagal: ' + ex.message;
@@ -211,7 +211,7 @@ async function submitSignup(e) {
     if (vl) vl.hidden = true;
     const app = document.getElementById('app');
     if (app) app.hidden = false;
-    location.hash = '#dashboard';
+    navigate('dashboard');
     boot();
   } catch (ex) {
     err.textContent = 'Daftar gagal: ' + ex.message;
@@ -392,7 +392,7 @@ function setAdminTab(tab) {
   else loadAdminKeys();
 }
 
-function openAdmin(opener) { location.hash = '#admin'; }
+function openAdmin(opener) { navigate('admin'); }
 
 const fmtDate = iso => iso
   ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -719,9 +719,13 @@ document.querySelectorAll('.overlay').forEach(o => {
 
 /* ───────── routing ───────── */
 const currentRoute = () => {
-  const h = location.hash.replace('#', '');
-  return TABS.includes(h) ? h : 'dashboard';
+  const p = location.pathname.replace(/^\//, '') || 'dashboard';
+  return TABS.includes(p) ? p : 'dashboard';
 };
+function navigate(tab, push = true) {
+  if (push) history.pushState(null, '', '/' + tab);
+  showTab(tab);
+}
 function showTab(tab) {
   if (state.me && state.me.is_suspended && tab !== 'accounts' && tab !== 'admin') return;
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== tab; });
@@ -735,7 +739,7 @@ function showTab(tab) {
   loadStats();
   loadView(tab);
 }
-window.addEventListener('hashchange', () => { const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t); });
+window.addEventListener('popstate', () => { const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t); });
 
 function loadView(tab) {
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
@@ -1301,7 +1305,7 @@ async function submitEditToken(e) {
 }
 
 function openAccounts(opener) {
-  location.hash = '#accounts';
+  navigate('accounts');
 }
 
 let _tokenCheckTimer = null;
@@ -2081,6 +2085,15 @@ document.addEventListener('click', e => {
   }
 });
 
+/* ───────── intercept nav clicks (SPA) ───────── */
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-tab]');
+  if (!a) return;
+  e.preventDefault();
+  const tab = a.dataset.tab;
+  if (TABS.includes(tab)) navigate(tab);
+});
+
 /* ───────── wiring form & nav ───────── */
 $('login-form')?.addEventListener('submit', submitLogin);
 $('signup-form')?.addEventListener('submit', submitSignup);
@@ -2128,7 +2141,7 @@ async function boot() {
   }
   const app = $('app');
   if (app) app.hidden = false;
-  if (!TABS.includes(location.hash.replace('#', ''))) history.replaceState(null, '', '#dashboard');
+  if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
   showTab(currentRoute());
   try { state.me = await api('/me'); } catch { return; }
   renderMe();
