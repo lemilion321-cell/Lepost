@@ -149,8 +149,6 @@ git fetch origin master:refs/remotes/origin/master
 
 ## Known Issues / Pending
 
-- Countdown di dashboard tidak update real-time setelah klik "Reset CD"
-- Form "Buat Post" belum save state ke localStorage (guild, channel, akun, delay)
 - Setelah deploy, semua worker restart serentak → bisa ada spike 429 dari Discord selama 1-2 menit (normal, hilang sendiri)
 
 ---
