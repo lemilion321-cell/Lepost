@@ -567,6 +567,7 @@ async function loadAdminUsers() {
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
@@ -639,6 +640,38 @@ function toggleUserEdit(id) {
   form.hidden = !form.hidden;
   const btn = document.querySelector('[data-act="toggle-user-edit"][data-id="' + id + '"]');
   if (btn) btn.textContent = form.hidden ? 'Edit' : 'Tutup';
+}
+
+async function viewUserLogs(id, name) {
+  try {
+    const logs = await api(`/admin/users/${id}/logs?limit=100`);
+    // Buat overlay log khusus
+    let overlay = document.getElementById('dlg-user-logs');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'dlg-user-logs';
+      overlay.className = 'overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.innerHTML = `<div class="dialog" style="max-width:600px;width:95%">
+        <h2 class="dlg-title" id="user-logs-title"></h2>
+        <div id="user-logs-body" style="max-height:55vh;overflow-y:auto;margin:12px 0;font-size:12px"></div>
+        <div class="dlg-actions"><button type="button" class="btn btn-ghost" id="user-logs-close">Tutup</button></div>
+      </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('#user-logs-close').addEventListener('click', () => closeDialog('dlg-user-logs'));
+      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-logs'); });
+    }
+    overlay.querySelector('#user-logs-title').textContent = `Log: ${name}`;
+    const body = overlay.querySelector('#user-logs-body');
+    body.innerHTML = logs.length === 0 ? '<p style="color:var(--muted);padding:8px">Belum ada log.</p>' :
+      logs.map(l => {
+        const cls = l.level === 'SUCCESS' ? 'log-ok' : l.level === 'ERROR' ? 'log-err' : 'log-info';
+        const time = l.created_at ? new Date(l.created_at).toLocaleString('id-ID') : '';
+        return `<div class="log-row ${cls}" style="margin-bottom:4px"><span class="log-time" style="margin-right:6px;opacity:.7">${time}</span><span class="log-msg">${esc(l.message)}</span></div>`;
+      }).join('');
+    openDialog('dlg-user-logs', document.activeElement);
+  } catch(e) { toast(e.message, true); }
 }
 
 async function delUser(id, name) {
@@ -2054,6 +2087,7 @@ document.addEventListener('click', e => {
     case 'revoke-key':       return revokeKey(id);
     case 'save-user':        return saveUser(id, el);
     case 'del-user':         return delUser(id, el.dataset.name);
+    case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
     case 'toggle-user-edit': return toggleUserEdit(id);
     case 'suspend-user':     return suspendUser(id, el);
     case 'stop-queries':     return stopUserQueries(id);

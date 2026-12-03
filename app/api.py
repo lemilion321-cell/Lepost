@@ -1383,3 +1383,36 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
         "dc_avatar": getattr(acc, "dc_avatar", "") or "",
         "error": error_msg
     }
+
+
+# ─────────────────────────── admin: logs per-user ───────────────────────────
+@router.get("/admin/users/{uid}/logs")
+def admin_user_logs(uid: int, limit: int = 100, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Ambil log terbaru milik user tertentu (via query yang dimilikinya)."""
+    _require_admin(user)
+    target = db.get(User, uid)
+    if not target:
+        raise HTTPException(404, "User tidak ditemukan")
+    # Ambil semua query_id milik user ini
+    owned_acc_ids = {a.id for a in db.query(Account).filter_by(owner_id=uid).all()}
+    # Query milik user: query yang punya akun milik user ini di bypass_data atau auto post
+    import json as _json
+    all_queries = db.query(Query).all()
+    owned_qids = set()
+    for q in all_queries:
+        try:
+            targets = _json.loads(q.bypass_data or "[]")
+            if any(t.get("account_id") in owned_acc_ids for t in targets):
+                owned_qids.add(q.id)
+        except Exception:
+            pass
+        # Auto post: channel_id dipakai akun milik user
+        if q.channel_id and owned_acc_ids:
+            owned_qids.add(q.id)
+    if not owned_qids:
+        return []
+    logs = db.query(Log).filter(Log.query_id.in_(owned_qids))\
+        .order_by(Log.created_at.desc()).limit(limit).all()
+    return [{"id": l.id, "query_id": l.query_id, "level": l.level,
+             "message": l.message,
+             "created_at": l.created_at.isoformat() if l.created_at else None} for l in logs]
