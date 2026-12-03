@@ -29,6 +29,39 @@ def _dec_token(enc: str) -> str:
 log = logging.getLogger("autopost.worker")
 
 MIN_DELAY_SEC = 5.0
+
+# Global turn counter per user_id untuk mode bypass.
+# Semua query/channel milik user yang sama pakai turn yang sama,
+# sehingga akun dipakai bergantian secara terkoordinasi.
+_global_turn: dict = {}  # {user_id: int}
+_global_turn_lock: dict = {}  # {user_id: asyncio.Lock}
+
+
+def _get_global_turn_lock(user_id: int) -> asyncio.Lock:
+    if user_id not in _global_turn_lock:
+        _global_turn_lock[user_id] = asyncio.Lock()
+    return _global_turn_lock[user_id]
+
+
+def _get_query_owner_id(q_id: int) -> int | None:
+    """Ambil owner_id dari query via akun pertama bypass_data."""
+    db = SessionLocal()
+    try:
+        q = db.get(Query, q_id)
+        if not q:
+            return None
+        try:
+            targets = json.loads(q.bypass_data or "[]")
+        except ValueError:
+            return None
+        if not targets:
+            return None
+        acc = db.get(Account, targets[0].get("account_id"))
+        return acc.owner_id if acc else None
+    except Exception:
+        return None
+    finally:
+        db.close()
 RETRY_SLEEP_MAX = 900.0  # detik maksimal nunggu di tempat waktu kena slowmode
 
 
@@ -397,13 +430,13 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 async def run_query_loop(q_id: int):
     log.info("Worker nyala buat Query ID %s", q_id)
     first = True   # post pertama langsung jalan, berikutnya nunggu delay
-    # Restore turn dari DB supaya urutan akun tidak reset setelah deploy/restart
-    _init_cfg = _load_cfg(q_id)
-    turn = _init_cfg["last_turn"] if _init_cfg else 0
-    log.info("Worker query %s: mulai dari turn %s", q_id, turn)
     validated = False  # sudah validasi token?
     last_status = "active"  # tracking status sebelumnya buat re-validasi
     last_token_hash: dict = {}  # {account_id: hash(token)} buat deteksi token berubah
+
+    # Ambil owner untuk koordinasi global turn
+    owner_id = _get_query_owner_id(q_id)
+    log.info("Worker query %s: owner_id=%s", q_id, owner_id)
 
     while True:
         try:
@@ -411,13 +444,10 @@ async def run_query_loop(q_id: int):
             if cfg is None:
                 return  # query dihapus -> worker berhenti
             if cfg["status"] != "active":
-                # Bug #3 fix: reset validated DAN turn saat distop, supaya re-validasi
-                # pas distart lagi, dan giliran akun mulai dari 0 lagi (bukan sisa turn
-                # tinggi dari sebelumnya yang bisa skip akun tertentu karena % len berubah)
+                # Bug #3 fix: reset validated saat distop, supaya re-validasi pas distart lagi
                 if last_status == "active":
                     validated = False
                     first = True
-                    turn = 0
                     last_token_hash = {}
                 last_status = cfg["status"]
                 await asyncio.sleep(5)
@@ -521,7 +551,16 @@ async def run_query_loop(q_id: int):
                 _log(q_id, "INFO", "Query dihentikan otomatis: masa aktif lisensi habis.")
                 return
 
-            attempted = await _post_once(cfg, turn)
+            # Ambil/increment global turn untuk user ini
+            if owner_id is not None:
+                lock = _get_global_turn_lock(owner_id)
+                async with lock:
+                    cur_turn = _global_turn.get(owner_id, 0)
+                    _global_turn[owner_id] = cur_turn  # pastikan ada
+            else:
+                cur_turn = 0
+
+            attempted = await _post_once(cfg, cur_turn)
             if attempted == _INVALID_TOKEN:
                 db = SessionLocal()
                 try:
@@ -534,8 +573,10 @@ async def run_query_loop(q_id: int):
                 _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
                 return
             if attempted:
-                turn += 1
-            _touch(q_id, turn=turn)
+                if owner_id is not None:
+                    async with _get_global_turn_lock(owner_id):
+                        _global_turn[owner_id] = _global_turn.get(owner_id, 0) + 1
+            _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)
         except asyncio.CancelledError:
             raise
         except Exception as e:
