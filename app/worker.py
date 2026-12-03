@@ -30,17 +30,35 @@ log = logging.getLogger("autopost.worker")
 
 MIN_DELAY_SEC = 5.0
 
-# Global turn counter per user_id untuk mode bypass.
-# Semua query/channel milik user yang sama pakai turn yang sama,
-# sehingga akun dipakai bergantian secara terkoordinasi.
-_global_turn: dict = {}  # {user_id: int}
-_global_turn_lock: dict = {}  # {user_id: asyncio.Lock}
+# ── Koordinasi giliran bypass (global per user_id) ────────────────────────
+# Cara kerja:
+#   - _global_turn[uid]        : indeks akun yang sedang "jalan" sekarang
+#   - _bypass_pending[uid]     : jumlah query yang belum selesai giliran ini
+#   - _bypass_lock[uid]        : Lock untuk update _global_turn & _bypass_pending
+#   - _bypass_advance[uid]     : Event yang di-set saat turn naik
+#
+# Setiap run_query_loop (bypass) melakukan:
+#   1. Ambil cur_turn di bawah lock, daftarkan diri (+1 pending)
+#   2. Jalankan _post_once(cfg, cur_turn)
+#   3. Di bawah lock: kurangi pending; kalau pending == 0 → naikan turn & set event
+#   4. Tunggu event advance kalau cur_turn != global_turn (semua query satu giliran)
+
+_global_turn:    dict = {}   # {uid: int}
+_bypass_pending: dict = {}   # {uid: int}  — query yang belum report selesai giliran ini
+_bypass_lock:    dict = {}   # {uid: asyncio.Lock}
+_bypass_advance: dict = {}   # {uid: asyncio.Event}
 
 
-def _get_global_turn_lock(user_id: int) -> asyncio.Lock:
-    if user_id not in _global_turn_lock:
-        _global_turn_lock[user_id] = asyncio.Lock()
-    return _global_turn_lock[user_id]
+def _bp_lock(uid: int) -> asyncio.Lock:
+    if uid not in _bypass_lock:
+        _bypass_lock[uid] = asyncio.Lock()
+    return _bypass_lock[uid]
+
+
+def _bp_event(uid: int) -> asyncio.Event:
+    if uid not in _bypass_advance:
+        _bypass_advance[uid] = asyncio.Event()
+    return _bypass_advance[uid]
 
 
 def _get_query_owner_id(q_id: int) -> int | None:
@@ -551,16 +569,31 @@ async def run_query_loop(q_id: int):
                 _log(q_id, "INFO", "Query dihentikan otomatis: masa aktif lisensi habis.")
                 return
 
-            # Ambil/increment global turn untuk user ini
-            if owner_id is not None:
-                lock = _get_global_turn_lock(owner_id)
+            # ── Koordinasi bypass: ambil giliran, post, lalu report selesai ──
+            if owner_id is not None and cfg["type"] == "bypass":
+                lock  = _bp_lock(owner_id)
+                event = _bp_event(owner_id)
+
+                # 1. Daftarkan diri & ambil cur_turn
                 async with lock:
                     cur_turn = _global_turn.get(owner_id, 0)
-                    _global_turn[owner_id] = cur_turn  # pastikan ada
+                    _bypass_pending[owner_id] = _bypass_pending.get(owner_id, 0) + 1
+
+                # 2. Post dengan giliran saat ini
+                attempted = await _post_once(cfg, cur_turn)
+
+                # 3. Report selesai; kalau semua query sudah selesai → naikan turn
+                async with lock:
+                    _bypass_pending[owner_id] = max(0, _bypass_pending.get(owner_id, 1) - 1)
+                    if _bypass_pending[owner_id] == 0:
+                        _global_turn[owner_id] = cur_turn + 1
+                        # Ganti event supaya semua yang nunggu di-wake
+                        _bypass_advance[owner_id] = asyncio.Event()
+                        event.set()  # wake semua yang nunggu giliran lama
             else:
                 cur_turn = 0
+                attempted = await _post_once(cfg, cur_turn)
 
-            attempted = await _post_once(cfg, cur_turn)
             if attempted == _INVALID_TOKEN:
                 db = SessionLocal()
                 try:
@@ -572,10 +605,6 @@ async def run_query_loop(q_id: int):
                     db.close()
                 _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
                 return
-            if attempted:
-                if owner_id is not None:
-                    async with _get_global_turn_lock(owner_id):
-                        _global_turn[owner_id] = _global_turn.get(owner_id, 0) + 1
             _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)
         except asyncio.CancelledError:
             raise
