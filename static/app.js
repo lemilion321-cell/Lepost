@@ -664,12 +664,19 @@ async function viewUserLogs(id, name) {
     }
     overlay.querySelector('#user-logs-title').textContent = `Log: ${name}`;
     const body = overlay.querySelector('#user-logs-body');
-    body.innerHTML = logs.length === 0 ? '<p style="color:var(--muted);padding:8px">Belum ada log.</p>' :
-      logs.map(l => {
-        const cls = l.level === 'SUCCESS' ? 'log-ok' : l.level === 'ERROR' ? 'log-err' : 'log-info';
-        const time = l.created_at ? new Date(l.created_at).toLocaleString('id-ID') : '';
-        return `<div class="log-row ${cls}" style="margin-bottom:4px"><span class="log-time" style="margin-right:6px;opacity:.7">${time}</span><span class="log-msg">${esc(l.message)}</span></div>`;
-      }).join('');
+    body.innerHTML = logs.length === 0
+      ? '<p style="color:var(--muted);padding:8px 0">Belum ada log.</p>'
+      : `<ul class="loglist">${logs.map(l => {
+          const err = l.level === 'ERROR', ok = l.level === 'SUCCESS';
+          const cls = err ? 'lvl-err' : ok ? 'lvl-ok' : 'lvl-info';
+          const label = err ? 'Error' : ok ? 'Sukses' : 'Info';
+          const ts = l.created_at ? new Date(l.created_at).toLocaleString('id-ID') : '';
+          return `<li>
+            <time class="log-time">${ts}</time>
+            <span class="lvl ${cls}">${label}</span>
+            <p class="log-msg${err ? ' is-err' : ''}">${esc(l.message)}</p>
+          </li>`;
+        }).join('')}</ul>`;
     openDialog('dlg-user-logs', document.activeElement);
   } catch(e) { toast(e.message, true); }
 }

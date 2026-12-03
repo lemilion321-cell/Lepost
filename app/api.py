@@ -1049,10 +1049,16 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
         if _q_acc_ids(q) & owned:
             db.query(Log).filter(Log.query_id == q.id).delete()
             db.delete(q)
+    # hapus ChannelState milik akun user ini
+    acc_ids = [a.id for a in db.query(Account).filter_by(owner_id=uid).all()]
+    if acc_ids:
+        db.query(ChannelState).filter(ChannelState.account_id.in_(acc_ids)).delete(synchronize_session=False)
     # hapus akun
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
         db.delete(a)
+    # hapus UserBroadcast milik user ini
+    db.query(UserBroadcast).filter_by(user_id=uid).delete(synchronize_session=False)
     # lepas referensi user di tabel licenses (used_by FK)
     db.query(License).filter_by(used_by=uid).update({"used_by": None, "used_at": None})
     # hapus lisensi
