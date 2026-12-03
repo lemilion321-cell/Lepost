@@ -377,7 +377,9 @@ async function copyText(t) {
   toast('Disalin.');
 }
 
+let _activeAdminTab = 'keys';
 function setAdminTab(tab) {
+  _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
   $('atab-keys').hidden = tab !== 'keys';
@@ -746,7 +748,7 @@ function loadView(tab) {
   if (tab === 'logs') return loadLogs();
   if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
   if (tab === 'accounts') { loadAccounts().then(() => renderAccountList()); return; }
-  if (tab === 'admin') { setAdminTab('keys'); return; }
+  if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
   return loadQueries();
 }
 function refreshNow() {
