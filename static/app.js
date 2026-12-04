@@ -1218,7 +1218,7 @@ async function loadAccounts() {
 const _validatedAccIds = new Set();
 async function validateAccountsInBackground() {
   // Hanya validasi akun yang belum pernah divalidasi sesi ini, atau belum punya avatar
-  const toValidate = state.accounts.filter(a => !_validatedAccIds.has(a.id) || !a.dc_avatar);
+  const toValidate = state.accounts.filter(a => !_validatedAccIds.has(a.id));
   if (!toValidate.length) return;
 
   for (const acc of toValidate) {
