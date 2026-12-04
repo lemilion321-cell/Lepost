@@ -1020,26 +1020,60 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
         "memory_total_mb": None,
         "memory_available_mb": None,
         "memory_used_percent": None,
+        "memory_scope": None,
+        "memory_source": None,
     }
     try:
         host["load_average"] = [round(float(v), 2) for v in os.getloadavg()]
     except (AttributeError, OSError, TypeError, ValueError, NotImplementedError):
         pass
-    try:
-        meminfo = {}
-        with open("/proc/meminfo", "r", encoding="ascii") as mem_file:
-            for line in mem_file:
-                parts = line.split()
-                if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
-                    meminfo[parts[0]] = int(parts[1])
-        total_kb = meminfo.get("MemTotal:")
-        available_kb = meminfo.get("MemAvailable:")
-        if total_kb and available_kb is not None and 0 <= available_kb <= total_kb:
-            host["memory_total_mb"] = round(total_kb / 1024, 1)
-            host["memory_available_mb"] = round(available_kb / 1024, 1)
-            host["memory_used_percent"] = round((total_kb - available_kb) / total_kb * 100, 1)
-    except (OSError, ValueError, UnicodeError):
-        pass
+
+    # Prefer cgroup memory limits so Railway/container metrics do not accidentally
+    # display the physical host's RAM as if it belonged to this application.
+    cgroup_paths = (
+        ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.max", "cgroup-v2"),
+        ("/sys/fs/cgroup/memory/memory.usage_in_bytes",
+         "/sys/fs/cgroup/memory/memory.limit_in_bytes", "cgroup-v1"),
+    )
+    for usage_path, limit_path, source in cgroup_paths:
+        try:
+            with open(usage_path, "r", encoding="ascii") as usage_file:
+                used_bytes = int(usage_file.read().strip())
+            with open(limit_path, "r", encoding="ascii") as limit_file:
+                limit_raw = limit_file.read().strip()
+            if limit_raw == "max":
+                continue
+            limit_bytes = int(limit_raw)
+            if limit_bytes <= 0 or limit_bytes >= (1 << 60) or used_bytes < 0 or used_bytes > limit_bytes:
+                continue
+            host["memory_total_mb"] = round(limit_bytes / (1024 * 1024), 1)
+            host["memory_available_mb"] = round((limit_bytes - used_bytes) / (1024 * 1024), 1)
+            host["memory_used_percent"] = round(used_bytes / limit_bytes * 100, 1)
+            host["memory_scope"] = "container"
+            host["memory_source"] = source
+            break
+        except (OSError, ValueError, UnicodeError):
+            continue
+
+    # Fall back to actual host memory only when cgroup limits are unavailable.
+    if host["memory_total_mb"] is None:
+        try:
+            meminfo = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as mem_file:
+                for line in mem_file:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                        meminfo[parts[0]] = int(parts[1])
+            total_kb = meminfo.get("MemTotal:")
+            available_kb = meminfo.get("MemAvailable:")
+            if total_kb and available_kb is not None and 0 <= available_kb <= total_kb:
+                host["memory_total_mb"] = round(total_kb / 1024, 1)
+                host["memory_available_mb"] = round(available_kb / 1024, 1)
+                host["memory_used_percent"] = round((total_kb - available_kb) / total_kb * 100, 1)
+                host["memory_scope"] = "host"
+                host["memory_source"] = "procfs"
+        except (OSError, ValueError, UnicodeError):
+            pass
 
     return {
         "generated_at": _iso(now),
@@ -1070,7 +1104,7 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
             "database": "live",
             "worker_heartbeat": "process-local",
             "scheduler_heartbeat": "process-local",
-            "host_memory": "procfs" if host["memory_total_mb"] is not None else "unavailable",
+            "memory": host["memory_source"] or "unavailable",
             "cpu_load": "os.getloadavg" if host["load_average"] is not None else "unavailable",
         },
     }
