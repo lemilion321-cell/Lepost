@@ -918,6 +918,107 @@ def _require_admin(user: User):
         raise HTTPException(403, "Hanya admin yang bisa akses ini")
 
 
+@router.get("/admin/monitoring/overview")
+def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Operational snapshot from live DB rows and process-local worker heartbeats."""
+    _require_admin(user)
+    from app.worker import _worker_runtime
+
+    now = utcnow()
+    since = now - timedelta(hours=24)
+    total_users = db.query(User).filter(User.is_admin == False).count()
+    suspended_users = db.query(User).filter(
+        User.is_admin == False, User.is_suspended == True
+    ).count()
+    total_accounts = db.query(Account).count()
+    active_queries = db.query(Query).filter(Query.status == "active").all()
+    stopped_queries = db.query(Query).filter(Query.status != "active").count()
+    total_queries = db.query(Query).count()
+    success_24h = db.query(Log).filter(
+        Log.level == "SUCCESS", Log.created_at >= since
+    ).count()
+    error_24h = db.query(Log).filter(
+        Log.level == "ERROR", Log.created_at >= since
+    ).count()
+
+    workers = []
+    running_workers = 0
+    not_confirmed_workers = 0
+    for q in active_queries:
+        state = _worker_runtime.get(q.id) or {}
+        heartbeat = state.get("heartbeat_at")
+        age = None
+        if heartbeat:
+            try:
+                stamp = datetime.fromisoformat(heartbeat.replace("Z", "+00:00")).replace(tzinfo=None)
+                age = max(0, int((now - stamp).total_seconds()))
+            except (TypeError, ValueError):
+                age = None
+        healthy = age is not None and age <= 180 and state.get("status") == "running"
+        if healthy:
+            running_workers += 1
+            worker_status = "running"
+        else:
+            not_confirmed_workers += 1
+            worker_status = "waiting" if not state else "stale"
+        workers.append({
+            "query_id": q.id,
+            "query_type": q.query_type,
+            "channel_name": q.channel_name or q.channel_id,
+            "status": worker_status,
+            "heartbeat_age_seconds": age,
+            "last_error": state.get("last_error"),
+        })
+
+    host = {"load_average": None, "memory_total_mb": None, "memory_available_mb": None, "memory_used_percent": None}
+    try:
+        host["load_average"] = [round(float(v), 2) for v in os.getloadavg()]
+    except (AttributeError, OSError):
+        pass
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", "r", encoding="ascii") as mem_file:
+            for line in mem_file:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                    meminfo[parts[0]] = int(parts[1])
+        total_kb = meminfo.get("MemTotal:")
+        available_kb = meminfo.get("MemAvailable:")
+        if total_kb and available_kb is not None:
+            host["memory_total_mb"] = round(total_kb / 1024, 1)
+            host["memory_available_mb"] = round(available_kb / 1024, 1)
+            host["memory_used_percent"] = round((total_kb - available_kb) / total_kb * 100, 1)
+    except (OSError, ValueError):
+        pass
+
+    return {
+        "generated_at": _iso(now),
+        "database": {
+            "customers": total_users,
+            "suspended_customers": suspended_users,
+            "accounts": total_accounts,
+            "queries_total": total_queries,
+            "queries_active": len(active_queries),
+            "queries_stopped": stopped_queries,
+            "posts_success_24h": success_24h,
+            "posts_error_24h": error_24h,
+        },
+        "workers": {
+            "active_queries": len(active_queries),
+            "running": running_workers,
+            "not_confirmed": not_confirmed_workers,
+            "items": workers,
+        },
+        "host": host,
+        "data_sources": {
+            "database": "live",
+            "worker_heartbeat": "process-local",
+            "host_memory": "procfs" if host["memory_total_mb"] is not None else "unavailable",
+            "cpu_load": "os.getloadavg" if host["load_average"] is not None else "unavailable",
+        },
+    }
+
+
 @router.get("/admin/keys")
 def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
