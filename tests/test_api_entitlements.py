@@ -686,6 +686,22 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(note.user_id)
         self.assertEqual(note.note, "Customer requested a callback next week.")
 
+
+    def test_non_owner_staff_cannot_modify_super_admin_or_stop_all_queries(self):
+        owner = self.make_user("protected-owner", is_admin=True)
+        staff_admin = self.make_user("protected-staff-admin")
+        self.db.add(AdminStaff(user_id=staff_admin.id, role="admin", created_by=owner.id))
+        self.db.commit()
+
+        with self.assertRaises(HTTPException):
+            admin_patch_user(uid=owner.id, inp=UserPatch(new_password="replacement"), user=staff_admin, db=self.db)
+        with self.assertRaises(HTTPException):
+            admin_stop_user(uid=owner.id, user=staff_admin, db=self.db)
+        with self.assertRaises(HTTPException):
+            admin_stop_user_queries(uid=owner.id, user=staff_admin, db=self.db)
+        with self.assertRaises(HTTPException):
+            admin_stop_all(user=staff_admin, db=self.db)
+
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
         customer_b = self.make_user("customer-b")
