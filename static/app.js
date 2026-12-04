@@ -379,7 +379,7 @@ async function copyText(t) {
 
 let _activeAdminTab = 'keys';
 function setAdminTab(tab) {
-  const allowed = ['keys', 'users', 'stats', 'broadcast', 'blacklist'];
+  const allowed = ['keys', 'users', 'stats', 'monitoring', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
   _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
@@ -387,6 +387,7 @@ function setAdminTab(tab) {
   $('atab-keys').hidden = tab !== 'keys';
   $('atab-users').hidden = tab !== 'users';
   $('atab-stats').hidden = tab !== 'stats';
+  $('atab-monitoring').hidden = tab !== 'monitoring';
   $('atab-broadcast').hidden = tab !== 'broadcast';
   $('atab-blacklist').hidden = tab !== 'blacklist';
 
@@ -394,6 +395,7 @@ function setAdminTab(tab) {
   if (tab === 'keys') loadAdminKeys();
   else if (tab === 'users') loadAdminUsers();
   else if (tab === 'stats') loadAdminStats();
+  else if (tab === 'monitoring') loadAdminMonitoring();
   else if (tab === 'broadcast') loadBroadcastCurrent();
   else if (tab === 'blacklist') loadBlacklist();
 }
@@ -416,6 +418,56 @@ function filterAdminRows(listId, searchId, statusId) {
     const matchesStatus = !status || selected === 'all' || row.dataset.keyStatus === selected;
     row.hidden = !(matchesText && matchesStatus);
   });
+}
+
+async function loadAdminMonitoring() {
+  const box = $('admin-monitoring-box');
+  const updated = $('monitor-updated');
+  if (!box) return;
+  box.innerHTML = skeleton(3);
+  try {
+    const r = await api('/admin/monitoring/overview');
+    const d = r.database || {}, w = r.workers || {}, host = r.host || {};
+    const cards = [
+      ['Pelanggan', d.customers ?? '—'],
+      ['Akun Discord', d.accounts ?? '—'],
+      ['Query Aktif', d.queries_active ?? '—'],
+      ['Worker Terkonfirmasi', w.running ?? '—'],
+      ['Post Berhasil · 24 Jam', d.posts_success_24h ?? '—'],
+      ['Post Gagal · 24 Jam', d.posts_error_24h ?? '—'],
+    ];
+    const memory = host.memory_used_percent == null
+      ? 'Tidak tersedia'
+      : `${host.memory_used_percent}% terpakai · ${host.memory_available_mb} MB tersedia`;
+    const load = Array.isArray(host.load_average) ? host.load_average.join(' / ') : 'Tidak tersedia';
+    const workerRows = Array.isArray(w.items) ? w.items : [];
+    box.innerHTML = `
+      <div class="admin-stat-grid">
+        ${cards.map(([label, value]) => `<div class="admin-stat"><p class="admin-stat-n">${esc(String(value))}</p><p class="admin-stat-l">${esc(label)}</p></div>`).join('')}
+      </div>
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Resource VPS</p><span class="badge badge-adm">Data host</span></div>
+        <p class="acc-meta">Memori: ${esc(memory)}</p>
+        <p class="acc-meta">Load average 1 / 5 / 15 menit: ${esc(load)}</p>
+        <p class="hint">Load average bukan persentase CPU. Metrik yang tidak tersedia tidak ditampilkan sebagai angka perkiraan.</p>
+      </div>
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Status Worker</p><span class="badge ${(w.not_confirmed || 0) ? 'pill-warn' : 'badge-ok'}">${esc(String(w.running || 0))} / ${esc(String(w.active_queries || 0))} terkonfirmasi</span></div>
+        <p class="acc-meta">${esc(String(w.not_confirmed || 0))} worker belum dapat dikonfirmasi melalui heartbeat.</p>
+      </div>
+      <h3 class="sub-h">Detail query aktif</h3>
+      ${workerRows.length ? workerRows.map(item => `
+        <div class="acc-row col">
+          <div class="row-top"><p class="acc-name">Query #${esc(String(item.query_id))} · ${esc(item.query_type || '—')}</p><span class="badge ${item.status === 'running' ? 'badge-ok' : 'pill-warn'}">${item.status === 'running' ? 'Running' : item.status === 'waiting' ? 'Menunggu heartbeat' : 'Heartbeat stale'}</span></div>
+          <p class="acc-meta">${esc(item.channel_name || 'Channel tidak diketahui')} · ${item.heartbeat_age_seconds == null ? 'Belum ada heartbeat' : 'Heartbeat ' + esc(String(item.heartbeat_age_seconds)) + ' detik lalu'}</p>
+          ${item.last_error ? `<p class="hint" role="status">${esc(item.last_error)}</p>` : ''}
+        </div>`).join('') : '<p class="hint">Tidak ada query aktif saat ini.</p>'}
+      <p class="hint">Sumber: database aktif dan heartbeat worker proses ini. Setelah restart, worker menunggu heartbeat pertama sebelum dinyatakan berjalan.</p>`;
+    if (updated) updated.textContent = r.generated_at ? 'Diperbarui ' + fullTime(r.generated_at) : 'Data terbaru diterima.';
+  } catch (e) {
+    box.innerHTML = errorBlock('Monitoring gagal dimuat', e.message);
+    if (updated) updated.textContent = 'Data tidak tersedia.';
+  }
 }
 
 async function loadAdminStats() {
