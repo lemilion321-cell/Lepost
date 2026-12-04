@@ -397,6 +397,11 @@ class KeyIn(BaseModel):
     note: str = Field(default="", max_length=64)
 
 
+class BulkUserAction(BaseModel):
+    ids: list[int]
+    action: Literal["suspend", "activate", "stop_queries"]
+
+
 class SupportTicketIn(BaseModel):
     subject: str = Field(min_length=4, max_length=120)
     message: str = Field(min_length=1, max_length=3000)
@@ -1560,6 +1565,42 @@ def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Sessio
 
 
 # ─────────────────────────── admin: users ───────────────────────────
+@router.post("/admin/users/bulk-action")
+def admin_bulk_user_action(
+    inp: BulkUserAction,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    ids = list(dict.fromkeys(int(uid) for uid in inp.ids))
+    if not ids or len(ids) > 100:
+        raise HTTPException(400, "Pilih 1 sampai 100 user.")
+    targets = db.query(User).filter(User.id.in_(ids), User.is_admin == False).all()
+    changed = 0
+    for target in targets:
+        if inp.action == "suspend":
+            target.is_suspended = True
+            owned = _owned_ids(db, target)
+            for query in db.query(Query).filter_by(status="active").all():
+                if _q_acc_ids(query) & owned:
+                    query.status = "stopped"
+            changed += 1
+        elif inp.action == "activate":
+            target.is_suspended = False
+            changed += 1
+        elif inp.action == "stop_queries":
+            owned = _owned_ids(db, target)
+            for query in db.query(Query).filter_by(status="active").all():
+                if _q_acc_ids(query) & owned:
+                    query.status = "stopped"
+            changed += 1
+    _write_audit(db, user, "users_bulk_action", "user", None, {
+        "action": inp.action, "requested": len(ids), "changed": changed,
+    })
+    db.commit()
+    return {"ok": True, "changed": changed, "requested": len(ids)}
+
+
 @router.get("/admin/users/paginated")
 def admin_list_users_paginated(
     page: int = 1,
