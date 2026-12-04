@@ -378,6 +378,8 @@ async function copyText(t) {
 }
 
 let _activeAdminTab = 'keys';
+let _adminMonitorTimer = null;
+let _adminMonitorLoading = false;
 function setAdminTab(tab) {
   const allowed = ['keys', 'users', 'stats', 'monitoring', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
@@ -397,7 +399,17 @@ function setAdminTab(tab) {
   if (tab === 'keys') loadAdminKeys();
   else if (tab === 'users') loadAdminUsers();
   else if (tab === 'stats') loadAdminStats();
-  else if (tab === 'monitoring') loadAdminMonitoring();
+  else if (tab === 'monitoring') {
+    loadAdminMonitoring();
+    if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
+    _adminMonitorTimer = setInterval(() => {
+      const adminView = document.querySelector('[data-view="admin"]');
+      if (_activeAdminTab === 'monitoring' && adminView && !adminView.hidden && !document.hidden) loadAdminMonitoring();
+    }, 15000);
+  } else {
+    if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
+    _adminMonitorTimer = null;
+  }
   else if (tab === 'broadcast') loadBroadcastCurrent();
   else if (tab === 'blacklist') loadBlacklist();
 }
@@ -423,9 +435,11 @@ function filterAdminRows(listId, searchId, statusId) {
 }
 
 async function loadAdminMonitoring() {
+  if (_adminMonitorLoading) return;
   const box = $('admin-monitoring-box');
   const updated = $('monitor-updated');
   if (!box) return;
+  _adminMonitorLoading = true;
   box.innerHTML = skeleton(3);
   try {
     const r = await api('/admin/monitoring/overview');
@@ -455,7 +469,7 @@ async function loadAdminMonitoring() {
       </div>
       <div class="acc-row col">
         <div class="row-top"><p class="acc-name">Status Worker</p><span class="badge ${(w.not_confirmed || 0) ? 'pill-warn' : 'badge-ok'}">${esc(String(w.running || 0))} / ${esc(String(w.active_queries || 0))} terkonfirmasi</span></div>
-        <p class="acc-meta">${esc(String(w.not_confirmed || 0))} worker belum dapat dikonfirmasi melalui heartbeat.</p>
+        <p class="acc-meta">${esc(String(w.not_confirmed || 0))} worker belum terkonfirmasi · ${esc(String(w.errors || 0))} worker error.</p>
       </div>
       <h3 class="sub-h">Detail query aktif</h3>
       ${workerRows.length ? workerRows.map(item => `
@@ -469,6 +483,8 @@ async function loadAdminMonitoring() {
   } catch (e) {
     box.innerHTML = errorBlock('Monitoring gagal dimuat', e.message);
     if (updated) updated.textContent = 'Data tidak tersedia.';
+  } finally {
+    _adminMonitorLoading = false;
   }
 }
 
