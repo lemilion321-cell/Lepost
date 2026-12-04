@@ -948,6 +948,7 @@ async function loadAdminUsers(resetPage = false) {
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-licenses" data-id="${u.id}" data-name="${esc(u.username)}">Lisensi</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-notes" data-id="${u.id}" data-name="${esc(u.username)}">Catatan</button>
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
@@ -1041,6 +1042,69 @@ function toggleUserEdit(id) {
   form.hidden = !form.hidden;
   const btn = document.querySelector('[data-act="toggle-user-edit"][data-id="' + id + '"]');
   if (btn) btn.textContent = form.hidden ? 'Edit' : 'Tutup';
+}
+
+async function viewUserNotes(id, name) {
+  const overlayId = 'dlg-user-notes';
+  let overlay = document.getElementById(overlayId);
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = overlayId;
+    overlay.className = 'overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `<div class="dialog" style="max-width:650px;width:95%">
+      <h2 class="dlg-title" id="user-notes-title"></h2>
+      <div id="user-notes-body" style="max-height:45vh;overflow-y:auto;margin:12px 0"></div>
+      <form id="form-user-note" class="acc-form">
+        <div class="field"><label class="label" for="user-note-input">Catatan internal</label><textarea id="user-note-input" class="textarea" rows="3" maxlength="2000" required placeholder="Catatan hanya terlihat oleh admin..."></textarea></div>
+        <button type="submit" class="btn btn-primary">Simpan catatan</button>
+      </form>
+      <div class="dlg-actions"><button type="button" class="btn btn-ghost" id="user-notes-close">Tutup</button></div>
+    </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#user-notes-close').addEventListener('click', () => closeDialog(overlayId));
+    overlay.addEventListener('click', event => { if (event.target === overlay) closeDialog(overlayId); });
+  }
+  overlay.querySelector('#user-notes-title').textContent = `Catatan internal: ${name}`;
+  const form = overlay.querySelector('#form-user-note');
+  form.onsubmit = event => addUserNote(event, id, name);
+  await loadUserNotes(id);
+  openDialog(overlayId);
+}
+
+async function loadUserNotes(id) {
+  const box = $('user-notes-body');
+  if (!box) return;
+  box.innerHTML = '<p class="hint">Memuat catatan...</p>';
+  try {
+    const result = await api(`/admin/users/${id}/notes`);
+    const items = result.items || [];
+    box.innerHTML = items.length ? items.map(item => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">${esc(item.author)}</p><span class="badge badge-adm">${esc(fullTime(item.created_at))}</span></div>
+        <p class="acc-meta" style="white-space:pre-wrap">${esc(item.note)}</p>
+      </div>`).join('') : '<p class="hint">Belum ada catatan internal.</p>';
+  } catch (e) {
+    box.innerHTML = errorBlock('Catatan gagal dimuat', e.message);
+  }
+}
+
+async function addUserNote(event, id, name) {
+  event.preventDefault();
+  const note = $('user-note-input')?.value.trim();
+  if (!note) return;
+  try {
+    await api(`/admin/users/${id}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ note })
+    });
+    $('user-note-input').value = '';
+    toast('Catatan internal disimpan.');
+    await loadUserNotes(id);
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 async function viewUserLogs(id, name) {
@@ -2624,6 +2688,7 @@ document.addEventListener('click', e => {
     case 'del-user':         return delUser(id, el.dataset.name);
     case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
     case 'view-user-licenses': return viewUserLicenses(id, el.dataset.name);
+    case 'view-user-notes': return viewUserNotes(id, el.dataset.name);
     case 'toggle-user-edit': return toggleUserEdit(id);
     case 'suspend-user':     return suspendUser(id, el);
     case 'stop-queries':     return stopUserQueries(id);

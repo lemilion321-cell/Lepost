@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -395,6 +395,10 @@ class KeyIn(BaseModel):
     allow_bypass: bool = False
     allow_dashboard: bool = False
     note: str = Field(default="", max_length=64)
+
+
+class AdminNoteIn(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class StaffCreateIn(BaseModel):
@@ -1696,6 +1700,42 @@ def admin_bulk_user_action(
     return {"ok": True, "changed": changed, "requested": len(ids)}
 
 
+@router.get("/admin/users/{uid}/notes")
+def admin_list_user_notes(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user, db)
+    target = db.get(User, uid)
+    if not target:
+        raise HTTPException(404, "User tidak ditemukan.")
+    rows = db.query(AdminNote).filter_by(user_id=uid).order_by(AdminNote.created_at.desc(), AdminNote.id.desc()).limit(100).all()
+    items = []
+    for row in rows:
+        author = db.get(User, row.author_id) if row.author_id else None
+        items.append({
+            "id": row.id,
+            "note": row.note,
+            "author": author.username if author else "Admin dihapus",
+            "created_at": _iso(row.created_at),
+        })
+    return {"items": items}
+
+
+@router.post("/admin/users/{uid}/notes")
+def admin_create_user_note(uid: int, inp: AdminNoteIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user, db)
+    target = db.get(User, uid)
+    if not target:
+        raise HTTPException(404, "User tidak ditemukan.")
+    note = inp.note.strip()
+    if not note:
+        raise HTTPException(400, "Catatan tidak boleh kosong.")
+    row = AdminNote(user_id=uid, author_id=user.id, note=note)
+    db.add(row)
+    db.flush()
+    _write_audit(db, user, "customer_note_created", "admin_note", row.id, {"user_id": uid})
+    db.commit()
+    return {"ok": True, "id": row.id}
+
+
 @router.get("/admin/users/paginated")
 def admin_list_users_paginated(
     page: int = 1,
@@ -1872,8 +1912,10 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
         db.delete(a)
-    # Remove any staff assignment before deleting the account.
+    # Remove staff assignment and anonymize internal note references before deleting the account.
     db.query(AdminStaff).filter_by(user_id=uid).delete(synchronize_session=False)
+    db.query(AdminNote).filter_by(user_id=uid).update({AdminNote.user_id: None}, synchronize_session=False)
+    db.query(AdminNote).filter_by(author_id=uid).update({AdminNote.author_id: None}, synchronize_session=False)
     # Preserve support and audit history while anonymizing deleted-user references.
     db.query(SupportTicket).filter_by(user_id=uid).update({SupportTicket.user_id: None}, synchronize_session=False)
     db.query(SupportMessage).filter_by(sender_id=uid).update({SupportMessage.sender_id: None}, synchronize_session=False)
