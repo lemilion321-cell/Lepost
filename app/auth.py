@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from passlib.context import CryptContext
@@ -29,7 +29,13 @@ def make_token(user: User) -> str:
     return serializer.dumps({"uid": user.id, "u": user.username})
 
 
-def current_user(token: str = Depends(oauth), db: Session = Depends(get_db)) -> User:
+def _ensure_not_suspended(user: User, request_path: str):
+    """Keep /me readable for the suspended-account screen; block all other protected APIs."""
+    if user.is_suspended and request_path.rstrip("/") != "/api/me":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun kamu disuspend. Hubungi admin.")
+
+
+def current_user(request: Request, token: str = Depends(oauth), db: Session = Depends(get_db)) -> User:
     try:
         data = serializer.loads(token, max_age=TOKEN_EXP_MIN * 60)
         uid = int(data["uid"])
@@ -39,4 +45,5 @@ def current_user(token: str = Depends(oauth), db: Session = Depends(get_db)) -> 
     user = db.get(User, uid)
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found")
+    _ensure_not_suspended(user, request.url.path)
     return user
