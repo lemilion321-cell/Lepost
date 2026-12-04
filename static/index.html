@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=10">
+<link rel="stylesheet" href="/static/app.css?v=11">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -318,15 +318,15 @@
     <section data-view="admin" aria-labelledby="admin-title" hidden>
       <div class="page-head"><h1 id="admin-title" class="page-title">Panel Admin</h1></div>
       <div class="seg admin-tabs" role="group" aria-label="Menu admin">
-        <button type="button" data-atab="keys" aria-pressed="true">Key</button>
-        <button type="button" data-atab="users" aria-pressed="false">User</button>
-        <button type="button" data-atab="stats" aria-pressed="false">Statistik</button>
-        <button type="button" data-atab="analytics" aria-pressed="false">Analytics</button>
-        <button type="button" data-atab="monitoring" aria-pressed="false">Monitoring</button>
-        <button type="button" data-atab="support" aria-pressed="false">Support</button>
-        <button type="button" data-atab="security" aria-pressed="false">Security</button>
-        <button type="button" data-atab="broadcast" aria-pressed="false">Broadcast</button>
-        <button type="button" data-atab="blacklist" aria-pressed="false">Blacklist IP</button>
+        <button type="button" data-atab="keys" data-permission="admin.full" aria-pressed="true">Key</button>
+        <button type="button" data-atab="users" data-permission="admin.full" aria-pressed="false">User</button>
+        <button type="button" data-atab="stats" data-permission="admin.full" aria-pressed="false">Statistik</button>
+        <button type="button" data-atab="analytics" data-permission="analytics.view" aria-pressed="false">Analytics</button>
+        <button type="button" data-atab="monitoring" data-permission="monitoring.view" aria-pressed="false">Monitoring</button>
+        <button type="button" data-atab="support" data-permission="support.manage" aria-pressed="false">Support</button>
+        <button type="button" data-atab="security" data-permission="security.view" aria-pressed="false">Security</button>
+        <button type="button" data-atab="broadcast" data-permission="admin.full" aria-pressed="false">Broadcast</button>
+        <button type="button" data-atab="blacklist" data-permission="admin.full" aria-pressed="false">Blacklist IP</button>
       </div>
       <div id="atab-keys">
         <form id="form-key" class="acc-form" style="border-top:0;padding-top:0">
@@ -431,6 +431,18 @@
         <div id="security-login-list" class="acc-list"><p class="hint">Memuat...</p></div>
         <h3 class="sub-h">Audit log</h3>
         <div id="security-audit-list" class="acc-list"><p class="hint">Memuat...</p></div>
+        <div id="staff-management" class="acc-form" hidden>
+          <h3>Kelola Staff</h3>
+          <p class="hint">Hanya Super Admin yang dapat menambah atau menghapus role staff.</p>
+          <div class="two-col">
+            <input id="staff-user-id" class="input" type="number" min="1" inputmode="numeric" placeholder="User ID">
+            <select id="staff-role" class="input" aria-label="Role staff">
+              <option value="support">Support</option><option value="analyst">Analyst</option><option value="admin">Admin</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" onclick="assignAdminStaff()">Simpan role</button>
+          <div id="staff-list" class="acc-list"><p class="hint">Memuat staff...</p></div>
+        </div>
       </div>
       <div id="atab-blacklist" hidden>
         <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -651,6 +663,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=39"></script>
+  <script src="/static/app.js?v=40"></script>
 </body>
 </html>
