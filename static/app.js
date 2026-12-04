@@ -1216,16 +1216,26 @@ async function loadAccounts() {
 }
 
 const _validatedAccIds = new Set();
+const _validationRetryAt = new Map();
 async function validateAccountsInBackground() {
-  // Hanya validasi akun yang belum pernah divalidasi sesi ini, atau belum punya avatar
-  const toValidate = state.accounts.filter(a => !_validatedAccIds.has(a.id));
+  // Only validate each account once per session after a definitive Discord response.
+  // Transient failures are retried with a 60-second backoff.
+  const now = Date.now();
+  const toValidate = state.accounts.filter(a =>
+    !_validatedAccIds.has(a.id) && (_validationRetryAt.get(a.id) || 0) <= now
+  );
   if (!toValidate.length) return;
 
   for (const acc of toValidate) {
-    _validatedAccIds.add(acc.id);
     try {
       const result = await api(`/accounts/${acc.id}/validate`);
       const idx = state.accounts.findIndex(a => a.id === acc.id);
+      if (result.token_valid === true || result.token_valid === false) {
+        _validatedAccIds.add(acc.id);
+        _validationRetryAt.delete(acc.id);
+      } else {
+        _validationRetryAt.set(acc.id, Date.now() + 60000);
+      }
       if (idx !== -1) {
         const hasDiff = (
           state.accounts[idx].token_valid !== result.token_valid ||
@@ -1233,7 +1243,7 @@ async function validateAccountsInBackground() {
           state.accounts[idx].dc_id !== result.dc_id ||
           state.accounts[idx].dc_avatar !== result.dc_avatar
         );
-        state.accounts[idx].token_valid = result.token_valid;
+        state.accounts[idx].token_valid = result.token_valid ?? null;
         state.accounts[idx].discord_username = result.discord_username;
         state.accounts[idx].dc_id = result.dc_id;
         state.accounts[idx].dc_avatar = result.dc_avatar;
@@ -1241,9 +1251,10 @@ async function validateAccountsInBackground() {
       }
     } catch (e) {
       console.error(`Failed to validate account ${acc.id}:`, e);
+      _validationRetryAt.set(acc.id, Date.now() + 60000);
       const idx = state.accounts.findIndex(a => a.id === acc.id);
-      if (idx !== -1 && state.accounts[idx].token_valid !== false) {
-        state.accounts[idx].token_valid = false;
+      if (idx !== -1 && state.accounts[idx].token_valid !== null) {
+        state.accounts[idx].token_valid = null;
         renderAccountList(true);
       }
     }
@@ -1360,6 +1371,7 @@ async function hapusAkun(id) {
   if (!(await ask('Hapus akun ini?', `${acc ? acc.label : 'Akun'}. Query yang memakai akun ini bisa gagal jalan.`, 'Hapus'))) return;
   try {
     _validatedAccIds.delete(id);
+    _validationRetryAt.delete(id);
     await api(`/accounts/${id}`, { method: 'DELETE' });
     await loadAccounts();
     renderAccountList();
