@@ -1255,12 +1255,15 @@ async function loadStats() {
   try {
     const s = await api('/stats');
     const on = (s.active || 0) > 0;
+    const retentionDays = s.log_retention_days ?? '—';
     setText('stat-total', s.total_posts ?? 0);
+    setText('stat-total-label', `Post sukses · ${retentionDays} hari`);
     setText('stat-sub-total', `+${s.posts_24h ?? 0} dalam 24 jam`);
     setText('stat-active', s.active ?? 0);
-    setText('stat-sub-active', `dari ${s.scheduled ?? 0} query`);
+    setText('stat-sub-active', `dari ${s.scheduled ?? 0} query berstatus aktif`);
     setText('stat-failed', s.failed ?? 0);
-    setText('stat-sub-failed', s.success_rate == null ? 'Belum ada data' : `${100 - s.success_rate}% dari semua post`);
+    setText('stat-failed-label', `Gagal · ${retentionDays} hari`);
+    setText('stat-sub-failed', s.success_rate == null ? 'Belum ada data 7 hari' : `${100 - s.success_rate}% gagal dalam 7 hari terakhir`);
     setText('stat-accounts', state.accounts.length);
     setText('stat-sub-accounts', `${state.accounts.filter(a => a.proxy).length} pakai proxy`);
     const cardFailed = $('card-failed');
