@@ -1446,6 +1446,61 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
     }
 
 
+@router.get("/admin/keys/paginated")
+def admin_list_keys_paginated(
+    page: int = 1,
+    per_page: int = 20,
+    search: str = "",
+    status_filter: Optional[Literal["available", "used"]] = None,
+    sort: Literal["newest", "oldest"] = "newest",
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    page = max(1, page)
+    per_page = max(1, min(per_page, 100))
+    query = db.query(License).outerjoin(User, License.used_by == User.id)
+    term = search.strip()[:100]
+    if term:
+        like = f"%{term}%"
+        conditions = [License.key.ilike(like), License.note.ilike(like), User.username.ilike(like)]
+        if term.isdigit():
+            conditions.append(License.used_by == int(term))
+        query = query.filter(or_(*conditions))
+    if status_filter == "available":
+        query = query.filter(License.used_by.is_(None))
+    elif status_filter == "used":
+        query = query.filter(License.used_by.isnot(None))
+    total = query.count()
+    order = License.id.asc() if sort == "oldest" else License.id.desc()
+    rows = query.order_by(order).offset((page - 1) * per_page).limit(per_page).all()
+    items = []
+    for key in rows:
+        used_name = None
+        if key.used_by:
+            owner = db.get(User, key.used_by)
+            used_name = owner.username if owner else f"uid:{key.used_by}"
+        items.append({
+            "id": key.id,
+            "key": key.key,
+            "days": key.days,
+            "max_accounts": key.max_accounts,
+            "max_queries": key.max_queries,
+            "allow_bypass": bool(key.allow_bypass),
+            "allow_dashboard": bool(key.allow_dashboard),
+            "note": key.note,
+            "used_by": used_name,
+            "used_at": _iso(key.used_at),
+        })
+    return {
+        "items": items,
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": (total + per_page - 1) // per_page,
+    }
+
+
 @router.get("/admin/keys")
 def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
@@ -1505,6 +1560,70 @@ def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Sessio
 
 
 # ─────────────────────────── admin: users ───────────────────────────
+@router.get("/admin/users/paginated")
+def admin_list_users_paginated(
+    page: int = 1,
+    per_page: int = 20,
+    search: str = "",
+    status_filter: Optional[Literal["active", "expired", "suspended", "no_license"]] = None,
+    sort: Literal["id_desc", "id_asc", "username_asc", "username_desc", "expires_soon"] = "id_desc",
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    page = max(1, page)
+    per_page = max(1, min(per_page, 100))
+    now = utcnow()
+    query = db.query(User).outerjoin(UserLicense, UserLicense.user_id == User.id)
+    term = search.strip()[:100]
+    if term:
+        like = f"%{term}%"
+        conditions = [User.username.ilike(like)]
+        if term.isdigit():
+            conditions.append(User.id == int(term))
+        key_user_ids = db.query(License.used_by).filter(
+            License.used_by.isnot(None), License.key.ilike(like)
+        )
+        conditions.append(User.id.in_(key_user_ids))
+        query = query.filter(or_(*conditions))
+    if status_filter == "suspended":
+        query = query.filter(User.is_admin == False, User.is_suspended == True)
+    elif status_filter == "no_license":
+        query = query.filter(User.is_admin == False, User.is_suspended == False, UserLicense.id.is_(None))
+    elif status_filter == "expired":
+        query = query.filter(
+            User.is_admin == False, User.is_suspended == False,
+            UserLicense.id.isnot(None), UserLicense.expires_at.isnot(None),
+            UserLicense.expires_at <= now,
+        )
+    elif status_filter == "active":
+        query = query.filter(
+            User.is_admin == False, User.is_suspended == False,
+            UserLicense.id.isnot(None),
+            or_(UserLicense.expires_at.is_(None), UserLicense.expires_at > now),
+        )
+    total = query.count()
+    if sort == "id_asc":
+        query = query.order_by(User.id.asc())
+    elif sort == "username_asc":
+        query = query.order_by(User.username.asc(), User.id.asc())
+    elif sort == "username_desc":
+        query = query.order_by(User.username.desc(), User.id.desc())
+    elif sort == "expires_soon":
+        query = query.order_by(UserLicense.expires_at.asc().nullslast(), User.id.desc())
+    else:
+        query = query.order_by(User.id.desc())
+    rows = query.offset((page - 1) * per_page).limit(per_page).all()
+    pages = (total + per_page - 1) // per_page
+    return {
+        "items": [_user_out(row, db) for row in rows],
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": pages,
+    }
+
+
 @router.get("/admin/users")
 def admin_list_users(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
