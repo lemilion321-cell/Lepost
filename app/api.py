@@ -730,7 +730,7 @@ def reply_support_ticket(ticket_id: int, inp: SupportMessageIn, request: Request
         ticket.status = "open"
     _write_audit(
         db, user, "support_ticket_message", "support_ticket", ticket.id,
-        {"internal": bool(inp.internal and user.is_admin)}, request,
+        {"internal": bool(inp.internal and can_manage_support)}, request,
     )
     db.commit()
     return {"ok": True}
@@ -1108,6 +1108,7 @@ def del_query(qid: int, user: User = Depends(current_user), db: Session = Depend
 
 # ─────────────────────────── admin: keys ───────────────────────────
 STAFF_ROLE_PERMISSIONS = {
+    "owner": {"admin.full", "analytics.view", "monitoring.view", "support.manage", "security.view"},
     "admin": {"admin.full", "analytics.view", "monitoring.view", "support.manage", "security.view"},
     "support": {"support.manage"},
     "analyst": {"analytics.view", "monitoring.view", "security.view"},
@@ -1867,6 +1868,8 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
         db.delete(a)
+    # Remove any staff assignment before deleting the account.
+    db.query(AdminStaff).filter_by(user_id=uid).delete(synchronize_session=False)
     # Preserve support and audit history while anonymizing deleted-user references.
     db.query(SupportTicket).filter_by(user_id=uid).update({SupportTicket.user_id: None}, synchronize_session=False)
     db.query(SupportMessage).filter_by(sender_id=uid).update({SupportMessage.sender_id: None}, synchronize_session=False)
