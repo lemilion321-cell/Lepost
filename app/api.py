@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -397,6 +397,11 @@ class KeyIn(BaseModel):
     note: str = Field(default="", max_length=64)
 
 
+class StaffCreateIn(BaseModel):
+    user_id: int
+    role: Literal["admin", "support", "analyst"]
+
+
 class BulkUserAction(BaseModel):
     ids: list[int]
     action: Literal["suspend", "activate", "stop_queries"]
@@ -583,8 +588,13 @@ def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
 
 @router.get("/me")
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Profil user saat ini termasuk sisa masa aktif dan limit."""
-    return _user_out(user, db)
+    """Profil user saat ini termasuk sisa masa aktif, limit, dan staff permissions."""
+    result = _user_out(user, db)
+    role = _staff_role(db, user)
+    result["admin_role"] = role or "customer"
+    result["admin_permissions"] = sorted(STAFF_ROLE_PERMISSIONS.get(role or "", set()))
+    result["is_admin"] = bool(user.is_admin or role is not None)
+    return result
 
 
 @router.post("/redeem")
@@ -1095,9 +1105,41 @@ def del_query(qid: int, user: User = Depends(current_user), db: Session = Depend
 
 
 # ─────────────────────────── admin: keys ───────────────────────────
-def _require_admin(user: User):
+STAFF_ROLE_PERMISSIONS = {
+    "admin": {"admin.full", "analytics.view", "monitoring.view", "support.manage", "security.view"},
+    "support": {"support.manage"},
+    "analyst": {"analytics.view", "monitoring.view", "security.view"},
+}
+
+
+def _staff_role(db: Session, user: User) -> Optional[str]:
+    if user.is_admin:
+        return "owner"
+    assignment = db.query(AdminStaff).filter_by(user_id=user.id).first()
+    return assignment.role if assignment else None
+
+
+def _staff_has_permission(db: Session, user: User, permission: str) -> bool:
+    if user.is_admin:
+        return True
+    role = _staff_role(db, user)
+    return permission in STAFF_ROLE_PERMISSIONS.get(role or "", set())
+
+
+def _require_admin(user: User, db: Session, permission: Optional[str] = None):
+    if user.is_admin:
+        return
+    role = _staff_role(db, user)
+    if role == "admin":
+        return
+    if permission and permission in STAFF_ROLE_PERMISSIONS.get(role or "", set()):
+        return
+    raise HTTPException(403, "Akses admin tidak diizinkan untuk role ini.")
+
+
+def _require_owner(user: User):
     if not user.is_admin:
-        raise HTTPException(403, "Hanya admin yang bisa akses ini")
+        raise HTTPException(403, "Hanya Super Admin yang dapat mengelola staff.")
 
 
 @router.get("/admin/support/tickets")
@@ -1109,7 +1151,7 @@ def admin_list_support_tickets(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db)
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     query = db.query(SupportTicket).outerjoin(User, SupportTicket.user_id == User.id)
