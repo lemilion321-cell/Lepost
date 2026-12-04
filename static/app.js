@@ -474,7 +474,7 @@ async function exportUsersCSV() {
     const rows = [['username','status','sisa_hari','max_accounts','max_queries','expires_at']];
     users.forEach(u => rows.push([
       u.username,
-      u.is_admin ? 'admin' : u.expired ? 'expired' : 'aktif',
+      u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no_license' : u.expired ? 'expired' : 'aktif',
       u.seconds_left != null ? Math.floor(u.seconds_left / 86400) : '∞',
       u.max_accounts || '∞',
       u.max_queries || '∞',
@@ -581,7 +581,7 @@ async function loadAdminUsers() {
           <p class="acc-name">${esc(u.username)}</p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
-        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
+        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_dashboard ? ' · Dashboard' : ''}</p>
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
