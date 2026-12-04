@@ -28,6 +28,21 @@ def _dec_token(enc: str) -> str:
 
 log = logging.getLogger("autopost.worker")
 
+# Process-local heartbeat for admin monitoring; never persists stale state across restarts.
+_worker_runtime: dict = {}
+
+
+def _mark_worker(q_id: int, status: str = "running", error: str = None):
+    now = utcnow().isoformat() + "Z"
+    state = _worker_runtime.setdefault(q_id, {"started_at": now})
+    state["heartbeat_at"] = now
+    state["status"] = status
+    if error:
+        state["last_error"] = str(error)[:500]
+    elif status == "running":
+        state.pop("last_error", None)
+
+
 MIN_DELAY_SEC = 5.0
 
 # ── Koordinasi giliran bypass (global per user_id) ────────────────────────
@@ -447,6 +462,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 
 
 async def run_query_loop(q_id: int):
+    _mark_worker(q_id, "starting")
     log.info("Worker nyala buat Query ID %s", q_id)
     first = True   # post pertama langsung jalan, berikutnya nunggu delay
     validated = False  # sudah validasi token?
@@ -459,10 +475,13 @@ async def run_query_loop(q_id: int):
 
     while True:
         try:
+            _mark_worker(q_id, "running")
             cfg = _load_cfg(q_id)
             if cfg is None:
+                _mark_worker(q_id, "missing")
                 return  # query dihapus -> worker berhenti
             if cfg["status"] != "active":
+                _mark_worker(q_id, "stopped")
                 # Bug #3 fix: reset validated saat distop, supaya re-validasi pas distart lagi
                 if last_status == "active":
                     validated = False
@@ -612,6 +631,7 @@ async def run_query_loop(q_id: int):
         except asyncio.CancelledError:
             raise
         except Exception as e:
+            _mark_worker(q_id, "error", str(e))
             log.exception("Worker error (query %s)", q_id)
             _log(q_id, "ERROR", f"Worker error: {e}")
             await asyncio.sleep(10)
