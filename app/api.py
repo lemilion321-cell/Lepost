@@ -1025,13 +1025,12 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
         else:
             ul = UserLicense(user_id=uid, expires_at=new_exp)
             db.add(ul)
-    # jika ul belum ada tapi admin mau set limit akun/channel, buat dulu
-    if ul is None and (inp.max_accounts is not None or inp.max_queries is not None):
-        ul = UserLicense(user_id=uid, expires_at=None)
-        db.add(ul)
-    if ul is None and (inp.allow_bypass is not None or inp.allow_dashboard is not None):
-        ul = UserLicense(user_id=uid, expires_at=None)
-        db.add(ul)
+    # Never create a perpetual license just because an admin edits feature flags or limits.
+    # A customer without a license must receive an explicit duration first.
+    if ul is None and any(value is not None for value in (
+        inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_dashboard
+    )):
+        raise HTTPException(400, "Tambahkan masa aktif lisensi terlebih dahulu sebelum mengatur limit atau fitur.")
     if ul:
         if inp.max_accounts is not None:
             ul.max_accounts = inp.max_accounts
