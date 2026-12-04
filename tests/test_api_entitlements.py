@@ -162,6 +162,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.db.commit()
 
         _ensure_not_suspended(user, "/api/me")
+        _ensure_not_suspended(user, "/api/support/tickets")
         with self.assertRaises(HTTPException) as raised:
             _ensure_not_suspended(user, "/api/accounts")
         self.assertEqual(raised.exception.status_code, 403)
