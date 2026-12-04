@@ -111,6 +111,30 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             add_query(request, user=user, db=self.db)
         self.assertEqual(raised.exception.status_code, 403)
 
+
+    def test_bypass_rejects_duplicate_account_targets(self):
+        user = self.make_user("duplicate-bypass")
+        account = self.make_account(user)
+        self.db.add(UserLicense(
+            user_id=user.id,
+            expires_at=utcnow() + timedelta(days=30),
+            allow_bypass=True,
+        ))
+        self.db.commit()
+
+        request = QueryIn(
+            query_type="bypass",
+            bypass_data=[
+                TargetIn(account_id=account.id, content="first"),
+                TargetIn(account_id=account.id, content="second"),
+            ],
+            channel_id="123456789012345",
+            channel_name="test-channel",
+        )
+        with self.assertRaises(HTTPException) as raised:
+            add_query(request, user=user, db=self.db)
+        self.assertEqual(raised.exception.status_code, 400)
+
     def test_bypass_creation_succeeds_when_entitled(self):
         user = self.make_user("entitled")
         account = self.make_account(user)
