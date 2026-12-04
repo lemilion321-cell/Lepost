@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=7">
+<link rel="stylesheet" href="/static/app.css?v=8">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -166,6 +166,7 @@
         <li><a href="/posts" data-tab="posts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg><span>Auto Post</span></a></li>
         <li><a href="/bypass" data-tab="bypass" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg><span>Bypass</span></a></li>
         <li><a href="/logs" data-tab="logs" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Log</span></a></li>
+        <li><a href="/support" data-tab="support" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg><span>Bantuan</span></a></li>
         <li class="sidebar-divider"></li>
         <li><a href="/accounts" data-tab="accounts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Akun</span></a></li>
         <li><a href="/rpc" data-tab="rpc" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Custom RPC</span></a></li>
@@ -289,6 +290,19 @@
       <div id="log-body"></div>
     </section>
   
+    <section data-view="support" aria-labelledby="support-title" hidden>
+      <div class="page-head"><h1 id="support-title" class="page-title">Bantuan</h1></div>
+      <form id="form-support-ticket" class="acc-form" onsubmit="createSupportTicket(event)">
+        <h3>Buat tiket bantuan</h3>
+        <div class="field"><label class="label" for="support-subject">Subjek</label><input id="support-subject" class="input" maxlength="120" minlength="4" required placeholder="Contoh: Query tidak berjalan"></div>
+        <div class="field"><label class="label" for="support-message">Jelaskan kendala</label><textarea id="support-message" class="textarea" rows="4" maxlength="3000" required placeholder="Tuliskan detail kendala dan langkah yang sudah dicoba..."></textarea></div>
+        <button type="submit" class="btn btn-primary">Kirim tiket</button>
+      </form>
+      <h3 class="sub-h">Tiket saya</h3>
+      <div id="support-ticket-list" class="acc-list"><p class="hint">Memuat tiket...</p></div>
+      <div id="support-ticket-detail" class="acc-list" hidden></div>
+    </section>
+
     <section data-view="accounts" aria-labelledby="accounts-title" hidden>
       <div class="page-head" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
         <h1 id="accounts-title" class="page-title" style="margin:0">Kelola Akun</h1>
@@ -308,6 +322,8 @@
         <button type="button" data-atab="users" aria-pressed="false">User</button>
         <button type="button" data-atab="stats" aria-pressed="false">Statistik</button>
         <button type="button" data-atab="monitoring" aria-pressed="false">Monitoring</button>
+        <button type="button" data-atab="support" aria-pressed="false">Support</button>
+        <button type="button" data-atab="security" aria-pressed="false">Security</button>
         <button type="button" data-atab="broadcast" aria-pressed="false">Broadcast</button>
         <button type="button" data-atab="blacklist" aria-pressed="false">Blacklist IP</button>
       </div>
@@ -351,6 +367,27 @@
           <button type="button" class="btn btn-sm" onclick="loadAdminMonitoring()">Refresh</button>
         </div>
         <div id="admin-monitoring-box" class="acc-list"><p class="hint">Memuat data monitoring...</p></div>
+      </div>
+      <div id="atab-support" hidden>
+        <div class="admin-key-tools">
+          <input id="admin-support-search" class="input admin-search-control" type="search" placeholder="Cari subjek atau username..." autocomplete="off">
+          <select id="admin-support-status" class="input admin-status-control" aria-label="Filter status tiket">
+            <option value="">Semua status</option><option value="open">Open</option><option value="in_progress">Diproses</option><option value="resolved">Selesai</option><option value="closed">Ditutup</option>
+          </select>
+          <button type="button" class="btn btn-sm" onclick="loadAdminSupportTickets()">Cari</button>
+        </div>
+        <div id="admin-support-list" class="acc-list"><p class="hint">Memuat tiket...</p></div>
+        <div id="admin-support-detail" class="acc-list" hidden></div>
+      </div>
+      <div id="atab-security" hidden>
+        <div class="admin-monitor-head">
+          <div><h3 class="sub-h" style="margin-top:0">Security Center</h3><p class="hint">Riwayat login admin dan tindakan yang tercatat.</p></div>
+          <button type="button" class="btn btn-sm" onclick="loadAdminSecurity()">Refresh</button>
+        </div>
+        <h3 class="sub-h">Riwayat login admin</h3>
+        <div id="security-login-list" class="acc-list"><p class="hint">Memuat...</p></div>
+        <h3 class="sub-h">Audit log</h3>
+        <div id="security-audit-list" class="acc-list"><p class="hint">Memuat...</p></div>
       </div>
       <div id="atab-blacklist" hidden>
         <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -571,6 +608,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=36"></script>
+  <script src="/static/app.js?v=37"></script>
 </body>
 </html>
