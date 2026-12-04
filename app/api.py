@@ -7,6 +7,7 @@ import json
 import os
 import re
 import ipaddress
+import logging
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -21,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, get_db, utcnow, Base, engine
+from app.models import User, Account, Query, Log, UserLicense, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -41,6 +42,7 @@ def _dec_token(enc: str) -> str:
         _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai - re-save token akun ini!")
         return enc
 
+log = logging.getLogger("autopost.api")
 router = APIRouter()
 
 
@@ -419,10 +421,13 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
     # dengan username berbeda tapi key sama lolos cek used_by bersamaan
     lic = db.query(License).filter_by(key=inp.key.upper()).with_for_update().first()
     if not lic:
+        record_failed_login(client_ip)
         raise HTTPException(400, "Key tidak ditemukan")
     if lic.used_by:
+        record_failed_login(client_ip)
         raise HTTPException(400, "Key sudah dipakai")
     if db.query(User).filter_by(username=inp.username).first():
+        record_failed_login(client_ip)
         raise HTTPException(400, "Username sudah dipakai")
     u = User(username=inp.username, password_hash=hash_pw(inp.password))
     db.add(u)
@@ -470,15 +475,18 @@ def check_rate_limit(ip):
         if entry.get("locked_until") and now < entry["locked_until"]:
             sisa = int((entry["locked_until"] - now).total_seconds() / 60) + 1
             raise HTTPException(status_code=429, detail=f"Terlalu banyak percobaan. Coba lagi dalam {sisa} menit.")
+        # Reset the rolling attempt window without erasing accumulated lockouts.
         if (now - entry["first_attempt"]).total_seconds() > RATE_LIMIT_WINDOW:
-            del _login_attempts[ip]
-            entry = None
+            entry["count"] = 0
+            entry["first_attempt"] = now
+            entry["locked_until"] = None
 
 AUTO_BAN_LOCKOUT_THRESHOLD = 3
 
 def _auto_ban_ip(ip: str):
     """Simpan IP ke tabel ip_blacklist kalau belum ada."""
     try:
+        ipaddress.ip_address(ip)
         db = SessionLocal()
         try:
             existing = db.query(IPBlacklist).filter_by(ip=ip).first()
@@ -495,15 +503,20 @@ def record_failed_login(ip):
     from datetime import datetime, timedelta
     now = datetime.utcnow()
     entry = _login_attempts.get(ip)
-    if not entry or (now - entry["first_attempt"]).total_seconds() > RATE_LIMIT_WINDOW:
-        _login_attempts[ip] = {"count": 1, "first_attempt": now, "locked_until": None, "lockout_count": 0}
-    else:
-        entry["count"] += 1
-        if entry["count"] >= RATE_LIMIT_MAX:
-            entry["locked_until"] = now + timedelta(seconds=RATE_LIMIT_LOCKOUT)
-            entry["lockout_count"] = entry.get("lockout_count", 0) + 1
-            if entry["lockout_count"] >= AUTO_BAN_LOCKOUT_THRESHOLD:
-                _auto_ban_ip(ip)
+    if not entry:
+        entry = {"count": 0, "first_attempt": now, "locked_until": None, "lockout_count": 0}
+        _login_attempts[ip] = entry
+    elif (now - entry["first_attempt"]).total_seconds() > RATE_LIMIT_WINDOW:
+        entry["count"] = 0
+        entry["first_attempt"] = now
+        entry["locked_until"] = None
+
+    entry["count"] += 1
+    if entry["count"] >= RATE_LIMIT_MAX:
+        entry["locked_until"] = now + timedelta(seconds=RATE_LIMIT_LOCKOUT)
+        entry["lockout_count"] = entry.get("lockout_count", 0) + 1
+        if entry["lockout_count"] >= AUTO_BAN_LOCKOUT_THRESHOLD:
+            _auto_ban_ip(ip)
 
 def reset_rate_limit(ip):
     _login_attempts.pop(ip, None)
