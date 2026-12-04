@@ -283,12 +283,14 @@ const lim = n => (n ? String(n) : '∞');
 function renderMe() {
   const m = state.me; if (!m) return;
   const b = $('hdr-lic');
-  if (m.is_admin) {
-    if (b) b.hidden = true;
+  if (m.is_admin || m.is_staff) {
     const navAdmin = $('nav-admin');
     if (navAdmin) navAdmin.hidden = false;
     const navAdminDiv = $('nav-admin-divider');
     if (navAdminDiv) navAdminDiv.hidden = false;
+  }
+  if (m.is_admin) {
+    if (b) b.hidden = true;
     return;
   }
   if (!b) return;
