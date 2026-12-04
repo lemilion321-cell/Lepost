@@ -1218,7 +1218,7 @@ async function loadAccounts() {
 const _validatedAccIds = new Set();
 const _validationRetryAt = new Map();
 async function validateAccountsInBackground() {
-  // Only validate each account once per session after a definitive Discord response.
+  // Validate once per session after a definitive Discord response.
   // Transient failures are retried with a 60-second backoff.
   const now = Date.now();
   const toValidate = state.accounts.filter(a =>
@@ -1427,6 +1427,7 @@ async function submitEditToken(e) {
   setBusy(btn, true);
   try {
     _validatedAccIds.delete(id);
+    _validationRetryAt.delete(id);
     await api(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ token }) });
     closeDialog('dlg-edit-token');
     await loadAccounts();
