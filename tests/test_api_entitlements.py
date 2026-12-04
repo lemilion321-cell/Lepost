@@ -1,6 +1,7 @@
 import os
 import unittest
 from datetime import timedelta
+from unittest.mock import patch
 
 # Isolate tests from any production configuration before importing the app.
 os.environ["DB_URL"] = "sqlite://"
@@ -21,6 +22,7 @@ from app.api import (
     get_activity,
     get_stats,
     list_accounts,
+    validate_account,
 )
 from app.models import (
     Account,
@@ -35,7 +37,7 @@ from app.models import (
 )
 
 
-class ApiEntitlementAndTenantTests(unittest.TestCase):
+class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         Base.metadata.create_all(engine)
@@ -192,6 +194,58 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
         rows = list_accounts(user=user, db=self.db)
         self.assertEqual(len(rows), 1)
         self.assertIsNone(rows[0]["token_valid"])
+
+
+    async def test_discord_rate_limit_keeps_token_validity_unknown(self):
+        user = self.make_user("rate-limited-token")
+        account = Account(
+            owner_id=user.id,
+            label="rate-limited",
+            token_enc="legacy-plaintext-token",
+        )
+        self.db.add(account)
+        self.db.commit()
+
+        class FakeDiscord:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                return False
+
+            async def me(self):
+                return {"error": 429, "message": "rate limited"}
+
+        with patch("app.api.Discord", return_value=FakeDiscord()):
+            result = await validate_account(account.id, user=user, db=self.db)
+
+        self.assertIsNone(result["token_valid"])
+        self.assertIn("429", result["error"])
+
+    async def test_discord_unauthorized_response_marks_token_invalid(self):
+        user = self.make_user("invalid-token")
+        account = Account(
+            owner_id=user.id,
+            label="invalid",
+            token_enc="legacy-plaintext-token",
+        )
+        self.db.add(account)
+        self.db.commit()
+
+        class FakeDiscord:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                return False
+
+            async def me(self):
+                return {"error": 401, "message": "unauthorized"}
+
+        with patch("app.api.Discord", return_value=FakeDiscord()):
+            result = await validate_account(account.id, user=user, db=self.db)
+
+        self.assertFalse(result["token_valid"])
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
