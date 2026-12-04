@@ -749,6 +749,7 @@ def get_stats(user: User = Depends(current_user), db: Session = Depends(get_db))
     return {
         "total_posts": total, "failed": failed, "posts_24h": posts_24h,
         "success_rate": rate,
+        "log_retention_days": 30,
         "active": sum(1 for q in qs if q.status == "active"),
         "scheduled": len(qs),
     }
