@@ -24,6 +24,9 @@ from app.api import (
     reply_support_ticket,
     admin_list_support_tickets,
     admin_update_support_ticket,
+    AdminStaff,
+    SupportTicket,
+    SupportMessage,
     admin_list_audit_logs,
     admin_list_users_paginated,
     admin_list_keys_paginated,
@@ -621,6 +624,34 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HTTPException):
             admin_list_staff(user=full_admin_user, db=self.db)
+
+
+    def test_support_staff_can_handle_tickets_but_cannot_read_security_audit(self):
+        owner = self.make_user("support-role-owner", is_admin=True)
+        customer = self.make_user("support-role-customer")
+        staff = self.make_user("support-role-agent")
+        self.db.add(AdminStaff(user_id=staff.id, role="support", created_by=owner.id))
+        ticket = SupportTicket(user_id=customer.id, subject="Role test", status="open", priority="normal")
+        self.db.add(ticket)
+        self.db.flush()
+        self.db.add(SupportMessage(ticket_id=ticket.id, sender_id=customer.id, message="Need assistance"))
+        self.db.commit()
+
+        page = admin_list_support_tickets(user=staff, db=self.db)
+        self.assertEqual(page["total"], 1)
+        reply_support_ticket(
+            ticket_id=ticket.id,
+            inp=SupportMessageIn(message="Private staff note", internal=True),
+            request=self.make_request(),
+            user=staff,
+            db=self.db,
+        )
+        staff_view = get_support_ticket(ticket_id=ticket.id, user=staff, db=self.db)
+        customer_view = get_support_ticket(ticket_id=ticket.id, user=customer, db=self.db)
+        self.assertEqual(len(staff_view["messages"]), 2)
+        self.assertEqual(len(customer_view["messages"]), 1)
+        with self.assertRaises(HTTPException):
+            admin_list_audit_logs(user=staff, db=self.db)
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
