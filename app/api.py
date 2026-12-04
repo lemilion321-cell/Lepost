@@ -979,6 +979,21 @@ def admin_list_users(user: User = Depends(current_user), db: Session = Depends(g
     return [_user_out(u, db) for u in users]
 
 
+@router.get("/admin/users/{uid}/licenses")
+def admin_user_license_history(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user)
+    if not db.get(User, uid):
+        raise HTTPException(404, "User tidak ditemukan")
+    rows = db.query(License).filter_by(used_by=uid).order_by(License.used_at.desc(), License.id.desc()).all()
+    return [{
+        "id": row.id,
+        "key": row.key,
+        "days": row.days,
+        "used_at": _iso(row.used_at),
+        "note": row.note or "",
+    } for row in rows]
+
+
 @router.patch("/admin/users/{uid}")
 def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
