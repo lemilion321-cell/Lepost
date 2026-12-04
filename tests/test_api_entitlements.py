@@ -67,6 +67,7 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
     def test_bypass_creation_requires_server_side_entitlement(self):
         user = self.make_user("customer")
         account = self.make_account(user)
+        second_account = self.make_account(user)
         self.db.add(UserLicense(
             user_id=user.id,
             expires_at=utcnow() + timedelta(days=30),
@@ -76,7 +77,10 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
 
         request = QueryIn(
             query_type="bypass",
-            bypass_data=[TargetIn(account_id=account.id, content="test")],
+            bypass_data=[
+                TargetIn(account_id=account.id, content="test"),
+                TargetIn(account_id=second_account.id, content="test"),
+            ],
             channel_id="123456789012345",
             channel_name="test-channel",
         )
