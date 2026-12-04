@@ -450,6 +450,8 @@ async function loadAdminMonitoring() {
     const memory = host.memory_used_percent == null
       ? 'Tidak tersedia'
       : `${host.memory_used_percent}% terpakai · ${host.memory_available_mb} MB tersedia`;
+    const memoryScope = host.memory_scope === 'container' ? 'Container'
+      : host.memory_scope === 'host' ? 'Host' : 'Tidak tersedia';
     const load = Array.isArray(host.load_average) ? host.load_average.join(' / ') : 'Tidak tersedia';
     const workerRows = Array.isArray(w.items) ? w.items : [];
     const schedulerLabel = scheduler.status === 'running' ? 'Running'
@@ -460,7 +462,7 @@ async function loadAdminMonitoring() {
         ${cards.map(([label, value]) => `<div class="admin-stat"><p class="admin-stat-n">${esc(String(value))}</p><p class="admin-stat-l">${esc(label)}</p></div>`).join('')}
       </div>
       <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Resource Runtime</p><span class="badge badge-adm">Data host/container</span></div>
+        <div class="row-top"><p class="acc-name">Resource Runtime</p><span class="badge badge-adm">${esc(memoryScope)}</span></div>
         <p class="acc-meta">Memori: ${esc(memory)}</p>
         <p class="acc-meta">Load average 1 / 5 / 15 menit: ${esc(load)}</p>
         <p class="hint">Load average bukan persentase CPU. Metrik yang tidak tersedia tidak ditampilkan sebagai angka perkiraan.</p>
