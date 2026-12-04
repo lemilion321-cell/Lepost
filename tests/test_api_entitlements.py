@@ -1,0 +1,161 @@
+import os
+import unittest
+from datetime import timedelta
+
+# Isolate tests from any production configuration before importing the app.
+os.environ["DB_URL"] = "sqlite://"
+os.environ["JWT_SECRET"] = "lepost-tests-only-jwt-secret"
+os.environ["TOKEN_ENC_SECRET"] = "lepost-tests-only-token-secret"
+
+from fastapi import HTTPException
+
+from app.api import (
+    QueryIn,
+    TargetIn,
+    add_query,
+    admin_user_logs,
+    get_activity,
+    get_stats,
+)
+from app.models import (
+    Account,
+    Base,
+    Log,
+    Query,
+    SessionLocal,
+    User,
+    UserLicense,
+    engine,
+    utcnow,
+)
+
+
+class ApiEntitlementAndTenantTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Base.metadata.create_all(engine)
+
+    def setUp(self):
+        self.db = SessionLocal()
+        for table in reversed(Base.metadata.sorted_tables):
+            self.db.execute(table.delete())
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    def make_user(self, username, is_admin=False):
+        user = User(username=username, password_hash="test-hash", is_admin=is_admin)
+        self.db.add(user)
+        self.db.flush()
+        return user
+
+    def make_account(self, owner):
+        account = Account(
+            owner_id=owner.id,
+            label=f"{owner.username}-account",
+            token_enc="test-encrypted-token",
+        )
+        self.db.add(account)
+        self.db.flush()
+        return account
+
+    def test_bypass_creation_requires_server_side_entitlement(self):
+        user = self.make_user("customer")
+        account = self.make_account(user)
+        self.db.add(UserLicense(
+            user_id=user.id,
+            expires_at=utcnow() + timedelta(days=30),
+            allow_bypass=False,
+        ))
+        self.db.commit()
+
+        request = QueryIn(
+            query_type="bypass",
+            bypass_data=[TargetIn(account_id=account.id, content="test")],
+            channel_id="123456789012345",
+            channel_name="test-channel",
+        )
+        with self.assertRaises(HTTPException) as raised:
+            add_query(request, user=user, db=self.db)
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_bypass_creation_succeeds_when_entitled(self):
+        user = self.make_user("entitled")
+        account = self.make_account(user)
+        self.db.add(UserLicense(
+            user_id=user.id,
+            expires_at=utcnow() + timedelta(days=30),
+            allow_bypass=True,
+            max_queries=5,
+        ))
+        self.db.commit()
+
+        request = QueryIn(
+            query_type="bypass",
+            bypass_data=[TargetIn(account_id=account.id, content="test")],
+            channel_id="123456789012345",
+            channel_name="test-channel",
+        )
+        result = add_query(request, user=user, db=self.db)
+        self.assertIn("id", result)
+        created = self.db.get(Query, result["id"])
+        self.assertIsNotNone(created)
+        self.assertEqual(created.query_type, "bypass")
+
+    def test_dashboard_stats_require_entitlement(self):
+        user = self.make_user("no-dashboard")
+        self.db.add(UserLicense(
+            user_id=user.id,
+            expires_at=utcnow() + timedelta(days=30),
+            allow_dashboard=False,
+        ))
+        self.db.commit()
+
+        for endpoint in (get_stats, get_activity):
+            with self.subTest(endpoint=endpoint.__name__):
+                with self.assertRaises(HTTPException) as raised:
+                    if endpoint is get_activity:
+                        endpoint(days=7, user=user, db=self.db)
+                    else:
+                        endpoint(user=user, db=self.db)
+                self.assertEqual(raised.exception.status_code, 403)
+
+    def test_admin_user_logs_only_include_the_selected_customers_queries(self):
+        customer_a = self.make_user("customer-a")
+        customer_b = self.make_user("customer-b")
+        admin = self.make_user("admin-user", is_admin=True)
+        account_a = self.make_account(customer_a)
+        account_b = self.make_account(customer_b)
+
+        query_a = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_a.id}, "content": "a"}}]',
+            channel_id="123456789012345",
+            status="stopped",
+        )
+        query_b = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_b.id}, "content": "b"}}]',
+            channel_id="123456789012345",
+            status="stopped",
+        )
+        self.db.add_all([query_a, query_b])
+        self.db.flush()
+        self.db.add_all([
+            Log(query_id=query_a.id, level="SUCCESS", message="customer A log"),
+            Log(query_id=query_b.id, level="SUCCESS", message="customer B log"),
+        ])
+        self.db.commit()
+
+        rows = admin_user_logs(
+            uid=customer_a.id,
+            limit=100,
+            user=admin,
+            db=self.db,
+        )
+        self.assertEqual([row["message"] for row in rows], ["customer A log"])
+
+
+if __name__ == "__main__":
+    unittest.main()
