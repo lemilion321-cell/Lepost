@@ -952,8 +952,10 @@ def list_queries(user: User = Depends(current_user), db: Session = Depends(get_d
 
 @router.post("/queries")
 def add_query(data: QueryIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if data.query_type == "bypass" and len(data.bypass_data) < 2:
-        raise HTTPException(400, "Bypass membutuhkan minimal 2 akun.")
+    if data.query_type == "bypass":
+        target_ids = [target.account_id for target in data.bypass_data]
+        if len(set(target_ids)) < 2:
+            raise HTTPException(400, "Bypass membutuhkan minimal 2 akun yang berbeda.")
     _check_targets(db, user, data.bypass_data)
     _check_channel(data.channel_id)
     _check_webhook(data.webhook_url)
