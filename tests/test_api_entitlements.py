@@ -9,12 +9,22 @@ os.environ["JWT_SECRET"] = "lepost-tests-only-jwt-secret"
 os.environ["TOKEN_ENC_SECRET"] = "lepost-tests-only-token-secret"
 
 from fastapi import HTTPException
+from starlette.requests import Request
 
 from app.auth import _ensure_not_suspended
 
 from app.api import (
     QueryIn,
     TargetIn,
+    SupportTicketIn,
+    SupportMessageIn,
+    SupportTicketPatch,
+    create_support_ticket,
+    get_support_ticket,
+    reply_support_ticket,
+    admin_list_support_tickets,
+    admin_update_support_ticket,
+    admin_list_audit_logs,
     _login_attempts,
     _blacklist_cache,
     check_rate_limit,
@@ -325,6 +335,88 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         _forget_worker(query.id)
         with _worker_runtime_lock:
             _scheduler_runtime.clear()
+
+
+    def make_request(self):
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/support/tickets",
+            "raw_path": b"/api/support/tickets",
+            "query_string": b"",
+            "headers": [],
+            "client": ("203.0.113.10", 12345),
+            "server": ("testserver", 80),
+        }
+        return Request(scope)
+
+    def test_support_tickets_are_tenant_scoped_and_internal_notes_are_private(self):
+        customer_a = self.make_user("support-a")
+        customer_b = self.make_user("support-b")
+        admin = self.make_user("support-admin", is_admin=True)
+        self.db.commit()
+
+        created = create_support_ticket(
+            inp=SupportTicketIn(subject="Need help", message="My query is not starting."),
+            request=self.make_request(),
+            user=customer_a,
+            db=self.db,
+        )
+        ticket_id = created["ticket"]["id"]
+
+        with self.assertRaises(HTTPException) as raised:
+            get_support_ticket(ticket_id=ticket_id, user=customer_b, db=self.db)
+        self.assertEqual(raised.exception.status_code, 404)
+
+        with self.assertRaises(HTTPException) as raised:
+            reply_support_ticket(
+                ticket_id=ticket_id,
+                inp=SupportMessageIn(message="private note", internal=True),
+                request=self.make_request(),
+                user=customer_a,
+                db=self.db,
+            )
+        self.assertEqual(raised.exception.status_code, 403)
+
+        reply_support_ticket(
+            ticket_id=ticket_id,
+            inp=SupportMessageIn(message="Internal diagnostic note", internal=True),
+            request=self.make_request(),
+            user=admin,
+            db=self.db,
+        )
+        customer_view = get_support_ticket(ticket_id=ticket_id, user=customer_a, db=self.db)
+        admin_view = get_support_ticket(ticket_id=ticket_id, user=admin, db=self.db)
+        self.assertEqual(len(customer_view["messages"]), 1)
+        self.assertEqual(len(admin_view["messages"]), 2)
+        self.assertTrue(admin_view["messages"][1]["internal"])
+
+        page = admin_list_support_tickets(user=admin, db=self.db)
+        self.assertEqual(page["total"], 1)
+        self.assertEqual(page["items"][0]["subject"], "Need help")
+
+        admin_update_support_ticket(
+            ticket_id=ticket_id,
+            inp=SupportTicketPatch(status="resolved", priority="high"),
+            user=admin,
+            db=self.db,
+        )
+        updated = get_support_ticket(ticket_id=ticket_id, user=customer_a, db=self.db)
+        self.assertEqual(updated["status"], "resolved")
+        self.assertEqual(updated["priority"], "high")
+
+        audit = admin_list_audit_logs(user=admin, db=self.db)
+        actions = {item["action"] for item in audit["items"]}
+        self.assertIn("support_ticket_created", actions)
+        self.assertIn("support_ticket_message", actions)
+        self.assertIn("support_ticket_updated", actions)
+
+        with self.assertRaises(HTTPException) as raised:
+            admin_list_audit_logs(user=customer_a, db=self.db)
+        self.assertEqual(raised.exception.status_code, 403)
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
