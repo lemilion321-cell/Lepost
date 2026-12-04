@@ -90,6 +90,7 @@ async def manager_loop(app: FastAPI):
     tick = 0
     _mark_scheduler("starting")
     while True:
+        _mark_scheduler("running")
         db = SessionLocal()
         try:
             active_qs = db.query(Query).filter_by(status="active").all()
@@ -98,6 +99,7 @@ async def manager_loop(app: FastAPI):
             new_qids = [qid for qid in active_ids if tasks.get(qid) is None or tasks[qid].done()]
             for i, qid in enumerate(new_qids):
                 if i > 0:
+                    _mark_scheduler("running")
                     await asyncio.sleep(random.uniform(5, 10))  # stagger 5-10 detik per worker
                 tasks[qid] = asyncio.create_task(run_query_loop(qid))
             for qid in list(tasks.keys()):
