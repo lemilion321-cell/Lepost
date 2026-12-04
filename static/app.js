@@ -383,8 +383,6 @@ let _adminMonitorLoading = false;
 function setAdminTab(tab) {
   const allowed = ['keys', 'users', 'stats', 'monitoring', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
-  const allowed = ['keys', 'users', 'stats', 'broadcast', 'blacklist'];
-  if (!allowed.includes(tab)) tab = 'keys';
   _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
@@ -394,26 +392,20 @@ function setAdminTab(tab) {
   $('atab-monitoring').hidden = tab !== 'monitoring';
   $('atab-broadcast').hidden = tab !== 'broadcast';
   $('atab-blacklist').hidden = tab !== 'blacklist';
-
-  // Muat hanya panel yang dipilih; jangan ikut memanggil endpoint Key di tab lain.
+  if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
+  _adminMonitorTimer = null;
   if (tab === 'keys') loadAdminKeys();
   else if (tab === 'users') loadAdminUsers();
   else if (tab === 'stats') loadAdminStats();
   else if (tab === 'monitoring') {
     loadAdminMonitoring();
-    if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
     _adminMonitorTimer = setInterval(() => {
       const adminView = document.querySelector('[data-view="admin"]');
       if (_activeAdminTab === 'monitoring' && adminView && !adminView.hidden && !document.hidden) loadAdminMonitoring();
     }, 15000);
-  } else {
-    if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
-    _adminMonitorTimer = null;
-  }
-  else if (tab === 'broadcast') loadBroadcastCurrent();
+  } else if (tab === 'broadcast') loadBroadcastCurrent();
   else if (tab === 'blacklist') loadBlacklist();
 }
-
 function openAdmin(opener) { navigate('admin'); }
 
 const fmtDate = iso => iso
