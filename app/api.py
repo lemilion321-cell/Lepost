@@ -6,6 +6,7 @@ Semua endpoint dari source_lama + endpoint baru untuk ui_baru:
 import json
 import os
 import re
+import ipaddress
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -1176,6 +1177,10 @@ def ban_ip(data: dict, user: User = Depends(current_user), db: Session = Depends
     reason = data.get("reason", "").strip()
     if not ip:
         raise HTTPException(400, "IP tidak boleh kosong")
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        raise HTTPException(400, "Format alamat IP tidak valid")
     existing = db.query(IPBlacklist).filter_by(ip=ip).first()
     if existing:
         raise HTTPException(400, "IP sudah di-blacklist")
