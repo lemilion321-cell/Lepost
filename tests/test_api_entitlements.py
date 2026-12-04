@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 # Isolate tests from any production configuration before importing the app.
@@ -15,6 +15,11 @@ from app.auth import _ensure_not_suspended
 from app.api import (
     QueryIn,
     TargetIn,
+    _login_attempts,
+    _blacklist_cache,
+    check_rate_limit,
+    record_failed_login,
+    IPBlacklist,
     UserPatch,
     add_query,
     admin_patch_user,
@@ -246,6 +251,31 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             result = await validate_account(account.id, user=user, db=self.db)
 
         self.assertFalse(result["token_valid"])
+
+
+    def test_repeated_login_lockouts_accumulate_and_persist_auto_ban(self):
+        ip = "203.0.113.77"
+        now = datetime.utcnow()
+        _login_attempts[ip] = {
+            "count": 5,
+            "first_attempt": now - timedelta(hours=1),
+            "locked_until": now - timedelta(seconds=1),
+            "lockout_count": 2,
+        }
+
+        check_rate_limit(ip)
+        self.assertEqual(_login_attempts[ip]["count"], 0)
+        self.assertEqual(_login_attempts[ip]["lockout_count"], 2)
+
+        for _ in range(5):
+            record_failed_login(ip)
+
+        self.assertIsNotNone(
+            self.db.query(IPBlacklist).filter_by(ip=ip).first()
+        )
+        self.assertIn(ip, _blacklist_cache)
+        _login_attempts.pop(ip, None)
+        _blacklist_cache.discard(ip)
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
