@@ -269,6 +269,7 @@ def _user_out(u: User, db: Session) -> dict:
         "id": u.id,
         "username": u.username,
         "is_admin": u.is_admin,
+        "has_license": ul is not None,
         "expired": _is_expired(ul),
         "seconds_left": sec,
         "expires_at": _iso(ul.expires_at) if ul else None,
