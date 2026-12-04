@@ -30,6 +30,7 @@ from app.api import (
     check_rate_limit,
     record_failed_login,
     IPBlacklist,
+    License,
     UserPatch,
     add_query,
     admin_patch_user,
@@ -51,7 +52,6 @@ from app.models import (
     SessionLocal,
     User,
     UserLicense,
-    License,
     engine,
     utcnow,
 )
