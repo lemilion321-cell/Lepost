@@ -1072,3 +1072,15 @@ button.pill { cursor: pointer; font: inherit; }
   .admin-key-tools { grid-template-columns: 1fr; }
   .admin-tabs button { padding: 0 12px; }
 }
+
+
+/* ── Admin monitoring ── */
+.admin-monitor-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.admin-monitor-head > div { min-width:0; }
+#admin-monitoring-box { display:grid; gap:10px; }
+#admin-monitoring-box .admin-stat-grid { margin-bottom:4px; }
+@media (max-width:420px) {
+  .admin-monitor-head { align-items:flex-start; }
+  #admin-monitoring-box .admin-stat { padding:10px 8px; }
+  #admin-monitoring-box .admin-stat-n { font-size:22px; }
+}
