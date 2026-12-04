@@ -307,6 +307,7 @@
         <button type="button" data-atab="keys" aria-pressed="true">Key</button>
         <button type="button" data-atab="users" aria-pressed="false">User</button>
         <button type="button" data-atab="stats" aria-pressed="false">Statistik</button>
+        <button type="button" data-atab="monitoring" aria-pressed="false">Monitoring</button>
         <button type="button" data-atab="broadcast" aria-pressed="false">Broadcast</button>
         <button type="button" data-atab="blacklist" aria-pressed="false">Blacklist IP</button>
       </div>
@@ -343,6 +344,13 @@
           <button type="button" class="btn btn-sm btn-danger" data-act="admin-stop-all">Stop Semua Query (Global)</button>
           <button type="button" class="btn btn-sm btn-warn" onclick="triggerExpiryNotify()">Kirim Notif H-3</button>
         </div>
+      </div>
+      <div id="atab-monitoring" hidden>
+        <div class="admin-monitor-head">
+          <div><h3 class="sub-h" style="margin-top:0">Monitoring Sistem</h3><p id="monitor-updated" class="hint">Menunggu data server...</p></div>
+          <button type="button" class="btn btn-sm" onclick="loadAdminMonitoring()">Refresh</button>
+        </div>
+        <div id="admin-monitoring-box" class="acc-list"><p class="hint">Memuat data monitoring...</p></div>
       </div>
       <div id="atab-blacklist" hidden>
         <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">
