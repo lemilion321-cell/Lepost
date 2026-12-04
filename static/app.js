@@ -918,6 +918,7 @@ async function applyBulkUserAction() {
 
 async function loadAdminUsers(resetPage = false) {
   if (resetPage) _adminUserPage = 1;
+  if ($('user-select-page')) $('user-select-page').checked = false;
   const params = new URLSearchParams({
     page: String(_adminUserPage),
     per_page: '20',
