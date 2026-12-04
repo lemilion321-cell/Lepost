@@ -84,10 +84,11 @@ async def expiry_notify_loop():
 
 async def manager_loop(app: FastAPI):
     """Tiap 5 detik: nyalain worker buat query 'active', matiin worker buat yang udah stop/kehapus."""
-    from app.worker import _bypass_total, _bp_lock, _bypass_pending, _global_turn
+    from app.worker import _bypass_total, _bp_lock, _bypass_pending, _global_turn, _mark_scheduler
     from app.models import Account
     import json as _json
     tick = 0
+    _mark_scheduler("starting")
     while True:
         db = SessionLocal()
         try:
@@ -128,10 +129,13 @@ async def manager_loop(app: FastAPI):
                     del _bypass_total[uid]
             if tick % 720 == 0:  # ~tiap 1 jam
                 _prune_logs()
+            _mark_scheduler("running", clear_error=True)
         except asyncio.CancelledError:
+            _mark_scheduler("stopped")
             raise
-        except Exception:
+        except Exception as e:
             log.exception("manager_loop error")
+            _mark_scheduler("error", str(e))
         finally:
             db.close()
         tick += 1
