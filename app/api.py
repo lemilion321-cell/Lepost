@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -112,6 +112,30 @@ def _ensure_extra_tables():
 
 
 # ─────────────────────────── helpers ───────────────────────────
+def _write_audit(
+    db: Session,
+    actor: User,
+    action: str,
+    target_type: str = "",
+    target_id: Optional[int] = None,
+    details: Optional[dict] = None,
+    request: Optional[Request] = None,
+):
+    """Add a structured audit event to the same DB transaction as the action."""
+    ip = ""
+    if request is not None:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        ip = (forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else ""))[:45]
+    db.add(AuditLog(
+        actor_id=actor.id,
+        action=action[:64],
+        target_type=target_type[:32],
+        target_id=target_id,
+        ip_address=ip,
+        details_json=json.dumps(details or {}, ensure_ascii=False, separators=(",", ":")),
+    ))
+
+
 def _dump(m, **kw):
     return m.model_dump(**kw) if hasattr(m, "model_dump") else m.dict(**kw)
 
@@ -371,6 +395,21 @@ class KeyIn(BaseModel):
     allow_bypass: bool = False
     allow_dashboard: bool = False
     note: str = Field(default="", max_length=64)
+
+
+class SupportTicketIn(BaseModel):
+    subject: str = Field(min_length=4, max_length=120)
+    message: str = Field(min_length=1, max_length=3000)
+
+
+class SupportMessageIn(BaseModel):
+    message: str = Field(min_length=1, max_length=3000)
+    internal: bool = False
+
+
+class SupportTicketPatch(BaseModel):
+    status: Optional[Literal["open", "in_progress", "resolved", "closed"]] = None
+    priority: Optional[Literal["low", "normal", "high", "urgent"]] = None
 
 
 class UserPatch(BaseModel):
