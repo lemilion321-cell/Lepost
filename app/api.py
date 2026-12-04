@@ -1189,6 +1189,96 @@ def admin_list_audit_logs(
     }
 
 
+@router.get("/admin/analytics/overview")
+def admin_analytics_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Business analytics from recorded customer, license, and log rows only."""
+    _require_admin(user)
+    now = utcnow()
+    since_7d = now - timedelta(days=7)
+    since_30d = now - timedelta(days=30)
+    expiring_cutoff = now + timedelta(days=7)
+
+    customers = db.query(User).filter(User.is_admin == False).all()
+    licenses_by_user = {row.user_id: row for row in db.query(UserLicense).all()}
+    customer_counts = {
+        "total": len(customers),
+        "active": 0,
+        "expired": 0,
+        "suspended": 0,
+        "without_license": 0,
+        "expiring_7d": 0,
+    }
+    for customer in customers:
+        license_row = licenses_by_user.get(customer.id)
+        if customer.is_suspended:
+            customer_counts["suspended"] += 1
+            continue
+        if license_row is None:
+            customer_counts["without_license"] += 1
+            continue
+        if license_row.expires_at is not None and license_row.expires_at <= now:
+            customer_counts["expired"] += 1
+            continue
+        customer_counts["active"] += 1
+        if license_row.expires_at is not None and now < license_row.expires_at <= expiring_cutoff:
+            customer_counts["expiring_7d"] += 1
+
+    keys_total = db.query(License).count()
+    keys_used = db.query(License).filter(License.used_by.isnot(None)).count()
+    keys_redeemed_30d = db.query(License).filter(
+        License.used_at.isnot(None), License.used_at >= since_30d
+    ).count()
+
+    success_7d = db.query(Log).filter(Log.level == "SUCCESS", Log.created_at >= since_7d).count()
+    error_7d = db.query(Log).filter(Log.level == "ERROR", Log.created_at >= since_7d).count()
+    activity_rows = db.query(Log).filter(Log.created_at >= since_30d).all()
+    buckets = {}
+    for row in activity_rows:
+        day = row.created_at.date().isoformat()
+        bucket = buckets.setdefault(day, {"date": day, "success": 0, "error": 0})
+        if row.level == "SUCCESS":
+            bucket["success"] += 1
+        elif row.level == "ERROR":
+            bucket["error"] += 1
+    daily_activity = []
+    for offset in range(29, -1, -1):
+        day = (now.date() - timedelta(days=offset)).isoformat()
+        daily_activity.append(buckets.get(day, {"date": day, "success": 0, "error": 0}))
+
+    total_7d = success_7d + error_7d
+    return {
+        "generated_at": _iso(now),
+        "customers": customer_counts,
+        "licenses": {
+            "keys_total": keys_total,
+            "keys_used": keys_used,
+            "keys_available": max(0, keys_total - keys_used),
+            "keys_redeemed_30d": keys_redeemed_30d,
+        },
+        "operations": {
+            "accounts_total": db.query(Account).count(),
+            "queries_total": db.query(Query).count(),
+            "queries_active": db.query(Query).filter_by(status="active").count(),
+            "posts_success_7d": success_7d,
+            "posts_error_7d": error_7d,
+            "success_rate_7d": round(success_7d / total_7d * 100, 1) if total_7d else None,
+            "daily_activity_30d": daily_activity,
+            "log_retention_days": 30,
+        },
+        "revenue": {
+            "amount": None,
+            "currency": None,
+            "status": "unavailable",
+            "reason": "Belum ada catatan transaksi pembayaran yang terverifikasi.",
+        },
+        "retention": {
+            "rate": None,
+            "status": "unavailable",
+            "reason": "Belum ada histori siklus pelanggan yang cukup untuk menghitung retensi secara valid.",
+        },
+    }
+
+
 @router.get("/admin/monitoring/overview")
 def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Operational snapshot from live DB rows and this process's runtime heartbeats."""
