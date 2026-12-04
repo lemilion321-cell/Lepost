@@ -382,8 +382,6 @@ let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
 let _adminUserPage = 1, _adminUserPages = 1;
 let _adminKeyPage = 1, _adminKeyPages = 1;
-let _adminUserPage = 1, _adminUserPages = 1;
-let _adminKeyPage = 1, _adminKeyPages = 1;
 function setAdminTab(tab) {
   const allowed = ['keys', 'users', 'stats', 'analytics', 'monitoring', 'support', 'security', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
