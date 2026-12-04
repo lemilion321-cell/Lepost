@@ -477,10 +477,10 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
         record_failed_login(client_ip, db)
         raise HTTPException(400, "Key tidak ditemukan")
     if lic.used_by:
-        record_failed_login(client_ip)
+        record_failed_login(client_ip, db)
         raise HTTPException(400, "Key sudah dipakai")
     if db.query(User).filter_by(username=inp.username).first():
-        record_failed_login(client_ip)
+        record_failed_login(client_ip, db)
         raise HTTPException(400, "Username sudah dipakai")
     u = User(username=inp.username, password_hash=hash_pw(inp.password))
     db.add(u)
@@ -610,10 +610,10 @@ def reset_rate_limit(ip: str, db: Session = None):
 @router.post("/login")
 def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
     client_ip = _client_ip(request)
-    check_rate_limit(client_ip)
+    check_rate_limit(client_ip, db)
     u = db.query(User).filter_by(username=inp.username).first()
     if not u or not verify_pw(inp.password, u.password_hash):
-        record_failed_login(client_ip)
+        record_failed_login(client_ip, db)
         raise HTTPException(401, "Username / password salah")
     if u.is_suspended:
         raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
