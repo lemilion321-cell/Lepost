@@ -1380,18 +1380,10 @@ def list_accounts(user: User = Depends(current_user), db: Session = Depends(get_
     accs = db.query(Account).filter(Account.owner_id == user.id).order_by(Account.id.asc()).all()
     result = []
     for a in accs:
-        # Quick token validation check (non-blocking)
-        token_valid = None  # None = unknown, True = valid, False = invalid
-        try:
-            # Cek apakah token terenkripsi dengan benar (basic check)
-            _ = _dec_token(a.token_enc)
-            # Token bisa di-decrypt = format OK, tapi belum tentu valid di Discord
-            # Untuk performance, kita tidak validasi ke Discord API setiap list
-            # User bisa cek manual dengan "Perbarui token"
-            token_valid = True  # Assume valid kalau bisa di-decrypt
-        except Exception:
-            token_valid = False  # Token corrupt atau invalid format
-        
+        # Decryption is not Discord authentication. Keep status unknown until
+        # the background validation endpoint receives a real Discord response.
+        token_valid = None
+
         result.append({
             "id": a.id,
             "label": a.label,
@@ -1415,20 +1407,22 @@ def list_accounts(user: User = Depends(current_user), db: Session = Depends(get_
 async def validate_account(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Validasi token akun ke Discord API dan update username + avatar."""
     acc = _get_account(db, aid, user)
-    token_valid = False
+    token_valid = None  # None = unknown; only definitive Discord auth responses set False.
     error_msg = None
-    
+
     try:
         token = _dec_token(acc.token_enc)
         async with Discord(token, acc.proxy) as dc:
             result = await dc.me()
-        
+
         if "error" in result:
-            token_valid = False
-            if result["error"] == 401:
-                error_msg = "Token invalid/expired"
+            code = result.get("error")
+            if code in (401, 403):
+                token_valid = False
+                error_msg = "Token invalid/expired or forbidden"
             else:
-                error_msg = f"Discord API error: {result.get('error')}"
+                # Network, rate-limit, and server errors do not prove the token is invalid.
+                error_msg = f"Discord API error: {code}"
         else:
             token_valid = True
             # Update username dan avatar dari Discord
@@ -1437,7 +1431,8 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
             acc.dc_avatar = result.get("avatar", "") or ""
             db.commit()
     except Exception as e:
-        token_valid = False
+        # Connectivity or unexpected failures leave validity unconfirmed.
+        token_valid = None
         error_msg = str(e)
     
     return {
