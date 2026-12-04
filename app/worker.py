@@ -644,6 +644,7 @@ async def run_query_loop(q_id: int):
         except Exception as e:
             log.exception("Worker error (query %s)", q_id)
             _log(q_id, "ERROR", f"Worker error: {e}")
+            _mark_worker(q_id, "error", str(e))
             await asyncio.sleep(10)
 # ─────────────────────────── Gateway Manager ───────────────────────────
 from app.discord_client import GatewayClient
