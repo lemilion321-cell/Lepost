@@ -1136,6 +1136,20 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
     return {"ok": True}
 
 # ─────────────────────────── admin: broadcast ───────────────────────────
+@router.get("/admin/broadcast/history")
+def admin_broadcast_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user)
+    latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
+    rows = db.query(Broadcast).filter(Broadcast.message != "").order_by(Broadcast.id.desc()).limit(20).all()
+    return [{
+        "id": row.id,
+        "message": row.message,
+        "type": row.type,
+        "created_at": _iso(row.created_at),
+        "active": bool(latest and latest.id == row.id and latest.message),
+    } for row in rows]
+
+
 @router.get("/admin/broadcast")
 def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
@@ -1148,8 +1162,7 @@ def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depend
 @router.post("/admin/broadcast")
 def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
-    # hapus broadcast lama, simpan yang baru
-    db.query(Broadcast).delete()
+    # Simpan sebagai entri baru agar riwayat broadcast tetap tersedia.
     db.add(Broadcast(message=inp.message, type=inp.type))
     db.commit()
     return {"ok": True}
@@ -1158,8 +1171,11 @@ def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db
 @router.delete("/admin/broadcast")
 def admin_del_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
-    db.query(Broadcast).delete()
-    db.commit()
+    latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
+    if latest and latest.message:
+        # Tombstone kosong menonaktifkan broadcast tanpa menghapus riwayat.
+        latest.message = ""
+        db.commit()
     return {"ok": True}
 
 
