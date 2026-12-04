@@ -580,8 +580,11 @@ def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(401, "Username / password salah")
     if u.is_suspended:
         raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
-    if u.is_admin:
-        _write_audit(db, u, "admin_login", "user", u.id, {}, request)
+    staff_assignment = db.query(AdminStaff).filter_by(user_id=u.id).first()
+    if u.is_admin or staff_assignment:
+        _write_audit(db, u, "admin_login", "user", u.id, {
+            "role": "owner" if u.is_admin else staff_assignment.role
+        }, request)
         db.commit()
     return {"token": make_token(u)}
 
@@ -593,7 +596,8 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     role = _staff_role(db, user)
     result["admin_role"] = role or "customer"
     result["admin_permissions"] = sorted(STAFF_ROLE_PERMISSIONS.get(role or "", set()))
-    result["is_admin"] = bool(user.is_admin or role is not None)
+    result["is_staff"] = bool(role and role != "owner")
+    result["can_access_admin"] = bool(user.is_admin or role is not None)
     return result
 
 
