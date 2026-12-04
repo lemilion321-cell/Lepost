@@ -2676,13 +2676,13 @@ document.querySelectorAll('[data-auth]').forEach(b =>
 document.querySelectorAll('[data-atab]').forEach(b =>
   b.addEventListener('click', () => setAdminTab(b.dataset.atab)));
 
-// Admin search/filter uses explicit listeners (not inline HTML handlers).
-$('key-search')?.addEventListener('input', () =>
-  filterAdminRows('key-list', 'key-search', 'key-status-filter'));
-$('key-status-filter')?.addEventListener('change', () =>
-  filterAdminRows('key-list', 'key-search', 'key-status-filter'));
-$('user-search')?.addEventListener('input', () =>
-  filterAdminRows('user-list', 'user-search'));
+// Admin user/key filters are applied server-side; Enter is a shortcut for Apply.
+$('key-search')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); loadAdminKeys(true); }
+});
+$('user-search')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); loadAdminUsers(true); }
+});
 $('blacklist-search')?.addEventListener('input', () =>
   filterAdminRows('blacklist-list', 'blacklist-search'));
 $('form-post')?.addEventListener('submit', submitPost);
