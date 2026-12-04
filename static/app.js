@@ -380,6 +380,8 @@ async function copyText(t) {
 let _activeAdminTab = 'keys';
 let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
+let _adminUserPage = 1, _adminUserPages = 1;
+let _adminKeyPage = 1, _adminKeyPages = 1;
 function setAdminTab(tab) {
   const allowed = ['keys', 'users', 'stats', 'analytics', 'monitoring', 'support', 'security', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
@@ -817,9 +819,24 @@ async function clearBroadcast() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function loadAdminKeys() {
+async function loadAdminKeys(resetPage = false) {
+  if (resetPage) _adminKeyPage = 1;
+  const params = new URLSearchParams({
+    page: String(_adminKeyPage),
+    per_page: '20',
+    search: $('key-search')?.value.trim() || '',
+    sort: $('key-sort')?.value || 'newest'
+  });
+  const status = $('key-status-filter')?.value || '';
+  if (status && status !== 'all') params.set('status_filter', status);
   try {
-    const list = await api('/admin/keys');
+    const result = await api('/admin/keys/paginated?' + params.toString());
+    _adminKeyPages = Number(result.pages || 0);
+    if (_adminKeyPages > 0 && _adminKeyPage > _adminKeyPages) {
+      _adminKeyPage = _adminKeyPages;
+      return loadAdminKeys();
+    }
+    const list = result.items || [];
     $('key-list').innerHTML = list.length
       ? list.map(k => `
           <div class="acc-row col" data-key-status="${k.used_by ? 'used' : 'available'}">
@@ -833,11 +850,18 @@ async function loadAdminKeys() {
               ${k.used_by ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-key" data-id="${k.id}">Revoke</button>` : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Hapus</button>`}
             </div>
           </div>`).join('')
-      : '<p class="hint">Belum ada key.</p>';
-    // Pertahankan filter setelah refresh otomatis atau setelah aksi key.
-    filterAdminRows('key-list', 'key-search', 'key-status-filter');
+      : '<p class="hint">Belum ada key untuk filter ini.</p>';
+    updateAdminPager('key', _adminKeyPage, _adminKeyPages, result.total || 0);
   } catch (e) { toast(e.message, true); }
 }
+
+function changeAdminKeyPage(delta) {
+  const next = _adminKeyPage + delta;
+  if (next < 1 || next > _adminKeyPages) return;
+  _adminKeyPage = next;
+  loadAdminKeys();
+}
+
 
 async function submitKey(e) {
   e.preventDefault();
@@ -859,18 +883,34 @@ async function submitKey(e) {
       `<p class="acc-meta">${keys.length} key dibuat:</p>`
       + keys.map(k => `<p class="key-code">${esc(k.key)}</p>`).join('')
       + `<button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(keys.map(k=>k.key).join('\n'))}">Salin semua</button>`;
+    _adminKeyPage = 1;
     loadAdminKeys();
   } catch (err) { toast(err.message, true); }
   finally { setBusy(btn, false); }
 }
 
-async function loadAdminUsers() {
+async function loadAdminUsers(resetPage = false) {
+  if (resetPage) _adminUserPage = 1;
+  const params = new URLSearchParams({
+    page: String(_adminUserPage),
+    per_page: '20',
+    search: $('user-search')?.value.trim() || '',
+    sort: $('user-sort')?.value || 'id_desc'
+  });
+  const status = $('user-status-filter')?.value || '';
+  if (status) params.set('status_filter', status);
   try {
-    const list = await api('/admin/users');
+    const result = await api('/admin/users/paginated?' + params.toString());
+    _adminUserPages = Number(result.pages || 0);
+    if (_adminUserPages > 0 && _adminUserPage > _adminUserPages) {
+      _adminUserPage = _adminUserPages;
+      return loadAdminUsers();
+    }
+    const list = result.items || [];
     $('user-list').innerHTML = list.map(u => `
       <div class="acc-row col" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
-          <p class="acc-name">${esc(u.username)}</p>
+          <p class="acc-name">${esc(u.username)} <span class="muted">#${esc(String(u.id))}</span></p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
         <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_dashboard ? ' · Dashboard' : ''}</p>
@@ -897,10 +937,27 @@ async function loadAdminUsers() {
             <button type="button" class="btn btn-sm btn-primary" data-act="save-user" data-id="${u.id}">Simpan</button>
           </div>
         </div>`}
-      </div>`).join('');
-    filterAdminRows('user-list', 'user-search');
+      </div>`).join('') || '<p class="hint">Tidak ada user untuk filter ini.</p>';
+    updateAdminPager('user', _adminUserPage, _adminUserPages, result.total || 0);
   } catch (e) { toast(e.message, true); }
 }
+
+function changeAdminUserPage(delta) {
+  const next = _adminUserPage + delta;
+  if (next < 1 || next > _adminUserPages) return;
+  _adminUserPage = next;
+  loadAdminUsers();
+}
+
+function updateAdminPager(prefix, page, pages, total) {
+  const info = $(prefix + '-page-info');
+  const prev = $(prefix + '-page-prev');
+  const next = $(prefix + '-page-next');
+  if (info) info.textContent = total ? `Halaman ${page}/${Math.max(1, pages)} · ${total} data` : 'Belum ada data';
+  if (prev) prev.disabled = !total || page <= 1;
+  if (next) next.disabled = !total || page >= pages;
+}
+
 
 async function saveUser(id, el) {
   const row = el.closest('[data-uid]');
