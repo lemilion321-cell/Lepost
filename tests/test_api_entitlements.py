@@ -25,6 +25,10 @@ from app.api import (
     admin_list_support_tickets,
     admin_update_support_ticket,
     admin_list_audit_logs,
+    admin_list_users_paginated,
+    admin_list_keys_paginated,
+    admin_bulk_user_action,
+    BulkUserAction,
     _login_attempts,
     _blacklist_cache,
     check_rate_limit,
@@ -484,6 +488,83 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["operations"]["log_retention_days"], 30)
         self.assertIsNone(result["revenue"]["amount"])
         self.assertIsNone(result["retention"]["rate"])
+
+
+    def test_admin_user_and_key_pagination_search_and_filters(self):
+        active = self.make_user("page-active")
+        expired = self.make_user("page-expired")
+        suspended = self.make_user("page-suspended")
+        no_license = self.make_user("page-no-license")
+        admin = self.make_user("page-admin", is_admin=True)
+        suspended.is_suspended = True
+        self.db.add_all([
+            UserLicense(user_id=active.id, expires_at=utcnow() + timedelta(days=20)),
+            UserLicense(user_id=expired.id, expires_at=utcnow() - timedelta(days=2)),
+        ])
+        self.db.add_all([
+            License(key="LP-PAGE-ACTIVE", days=30, used_by=active.id, used_at=utcnow()),
+            License(key="LP-PAGE-AVAILABLE", days=30),
+        ])
+        self.db.commit()
+
+        page = admin_list_users_paginated(page=1, per_page=2, user=admin, db=self.db)
+        self.assertEqual(page["total"], 5)
+        self.assertEqual(len(page["items"]), 2)
+        self.assertEqual(page["pages"], 3)
+
+        by_key = admin_list_users_paginated(
+            page=1, per_page=20, search="LP-PAGE-ACTIVE", user=admin, db=self.db
+        )
+        self.assertEqual([row["username"] for row in by_key["items"]], ["page-active"])
+
+        active_filter = admin_list_users_paginated(
+            page=1, per_page=20, status_filter="active", user=admin, db=self.db
+        )
+        self.assertEqual([row["username"] for row in active_filter["items"]], ["page-active"])
+
+        key_page = admin_list_keys_paginated(
+            page=1, per_page=1, status_filter="used", search="page-active",
+            user=admin, db=self.db,
+        )
+        self.assertEqual(key_page["total"], 1)
+        self.assertEqual(key_page["items"][0]["key"], "LP-PAGE-ACTIVE")
+
+
+    def test_admin_bulk_suspend_stops_only_selected_customers_queries(self):
+        customer_a = self.make_user("bulk-a")
+        customer_b = self.make_user("bulk-b")
+        admin = self.make_user("bulk-admin", is_admin=True)
+        account_a = self.make_account(customer_a)
+        account_b = self.make_account(customer_b)
+        query_a = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_a.id}, "content": "a"}}]',
+            channel_id="123456789012345",
+            status="active",
+        )
+        query_b = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_b.id}, "content": "b"}}]',
+            channel_id="123456789012345",
+            status="active",
+        )
+        self.db.add_all([query_a, query_b])
+        self.db.commit()
+
+        result = admin_bulk_user_action(
+            inp=BulkUserAction(ids=[customer_a.id], action="suspend"),
+            user=admin,
+            db=self.db,
+        )
+        self.assertEqual(result["changed"], 1)
+        self.db.refresh(customer_a)
+        self.db.refresh(customer_b)
+        self.db.refresh(query_a)
+        self.db.refresh(query_b)
+        self.assertTrue(customer_a.is_suspended)
+        self.assertFalse(customer_b.is_suspended)
+        self.assertEqual(query_a.status, "stopped")
+        self.assertEqual(query_b.status, "active")
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")

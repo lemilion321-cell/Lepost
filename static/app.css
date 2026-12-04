@@ -1098,3 +1098,13 @@ button.pill { cursor: pointer; font: inherit; }
   .analytics-day { grid-template-columns:72px minmax(40px,1fr) 54px; gap:6px; }
   .analytics-date, .analytics-count { font-size:11px; }
 }
+
+
+.admin-pagination { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:12px 0 4px; }
+.admin-pagination .hint { text-align:center; flex:1; }
+.admin-pagination button:disabled { opacity:.45; cursor:not-allowed; }
+
+
+.admin-bulk-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0; }
+.admin-bulk-tools .label { margin:0; }
+.admin-bulk-tools .input { max-width:220px; }
