@@ -616,6 +616,7 @@ def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(401, "Username / password salah")
     if u.is_suspended:
         raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
+    reset_rate_limit(client_ip, db)
     staff_assignment = db.query(AdminStaff).filter_by(user_id=u.id).first()
     if u.is_admin or staff_assignment:
         _write_audit(db, u, "admin_login", "user", u.id, {
