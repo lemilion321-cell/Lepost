@@ -889,6 +889,33 @@ async function submitKey(e) {
   finally { setBusy(btn, false); }
 }
 
+function toggleSelectAllUsers(checked) {
+  document.querySelectorAll('[data-user-select]').forEach(input => { input.checked = !!checked; });
+}
+
+async function applyBulkUserAction() {
+  const ids = Array.from(document.querySelectorAll('[data-user-select]:checked'))
+    .map(input => Number(input.value)).filter(Number.isInteger);
+  const action = $('user-bulk-action')?.value;
+  if (!ids.length || !action) {
+    toast('Pilih user dan aksi terlebih dahulu.', true);
+    return;
+  }
+  const labels = { suspend: 'suspend', activate: 'mengaktifkan', stop_queries: 'menghentikan semua query milik' };
+  if (!confirm(`Konfirmasi ${labels[action] || action} ${ids.length} user terpilih?`)) return;
+  try {
+    const result = await api('/admin/users/bulk-action', {
+      method: 'POST',
+      body: JSON.stringify({ ids, action })
+    });
+    toast(`${result.changed} user diproses.`);
+    if ($('user-select-page')) $('user-select-page').checked = false;
+    await loadAdminUsers();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function loadAdminUsers(resetPage = false) {
   if (resetPage) _adminUserPage = 1;
   const params = new URLSearchParams({
@@ -910,7 +937,7 @@ async function loadAdminUsers(resetPage = false) {
     $('user-list').innerHTML = list.map(u => `
       <div class="acc-row col" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
-          <p class="acc-name">${esc(u.username)} <span class="muted">#${esc(String(u.id))}</span></p>
+          <p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.username)}"> `}${esc(u.username)} <span class="muted">#${esc(String(u.id))}</span></p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
         <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_dashboard ? ' · Dashboard' : ''}</p>
