@@ -1260,7 +1260,7 @@ async function loadStats() {
     setText('stat-total-label', `Post sukses · ${retentionDays} hari`);
     setText('stat-sub-total', `+${s.posts_24h ?? 0} dalam 24 jam`);
     setText('stat-active', s.active ?? 0);
-    setText('stat-sub-active', `dari ${s.scheduled ?? 0} query berstatus aktif`);
+    setText('stat-sub-active', `dari ${s.scheduled ?? 0} query total`);
     setText('stat-failed', s.failed ?? 0);
     setText('stat-failed-label', `Gagal · ${retentionDays} hari`);
     setText('stat-sub-failed', s.success_rate == null ? 'Belum ada data 7 hari' : `${100 - s.success_rate}% gagal dalam 7 hari terakhir`);
