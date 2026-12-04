@@ -1565,6 +1565,7 @@ def admin_stop_all(user: User = Depends(current_user), db: Session = Depends(get
     """Stop paksa semua query dari semua user (global)."""
     _require_admin(user)
     n = db.query(Query).filter_by(status="active").update({"status": "stopped"})
+    _write_audit(db, user, "queries_stopped_globally", "query", None, {"count": n})
     db.commit()
     return {"ok": True, "stopped": n}
 
@@ -1585,6 +1586,7 @@ def admin_suspend_user(uid: int, user: User = Depends(current_user), db: Session
         for q in db.query(Query).filter_by(status="active").all():
             if _q_acc_ids(q) & owned:
                 q.status = "stopped"
+    _write_audit(db, user, "user_suspension_toggled", "user", uid, {"is_suspended": target.is_suspended})
     db.commit()
     return {"ok": True, "is_suspended": target.is_suspended}
 
@@ -1599,6 +1601,7 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
     if lic.used_by:
         db.query(UserLicense).filter_by(user_id=lic.used_by).delete()
         db.flush()
+    _write_audit(db, user, "license_key_revoked", "license", kid, {"used_by": lic.used_by})
     db.delete(lic)
     db.commit()
     return {"ok": True}
@@ -1631,7 +1634,10 @@ def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depend
 def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
     # Simpan sebagai entri baru agar riwayat broadcast tetap tersedia.
-    db.add(Broadcast(message=inp.message, type=inp.type))
+    row = Broadcast(message=inp.message, type=inp.type)
+    db.add(row)
+    db.flush()
+    _write_audit(db, user, "broadcast_created", "broadcast", row.id, {"type": inp.type})
     db.commit()
     return {"ok": True}
 
@@ -1643,6 +1649,7 @@ def admin_del_broadcast(user: User = Depends(current_user), db: Session = Depend
     if latest and latest.message:
         # Tombstone kosong menonaktifkan broadcast tanpa menghapus riwayat.
         latest.message = ""
+        _write_audit(db, user, "broadcast_cleared", "broadcast", latest.id, {})
         db.commit()
     return {"ok": True}
 
@@ -1673,6 +1680,8 @@ def ban_ip(data: dict, user: User = Depends(current_user), db: Session = Depends
         raise HTTPException(400, "IP sudah di-blacklist")
     row = IPBlacklist(ip=ip, reason=reason)
     db.add(row)
+    db.flush()
+    _write_audit(db, user, "ip_blacklisted", "ip", row.id, {"ip": ip, "reason": reason})
     db.commit()
     _blacklist_cache.add(ip)
     return {"ok": True, "ip": ip}
@@ -1685,6 +1694,7 @@ def unban_ip(ip_id: int, user: User = Depends(current_user), db: Session = Depen
     if not row:
         raise HTTPException(404, "IP tidak ditemukan")
     _blacklist_cache.discard(row.ip)
+    _write_audit(db, user, "ip_unblacklisted", "ip", row.id, {"ip": row.ip})
     db.delete(row)
     db.commit()
     return {"ok": True}
