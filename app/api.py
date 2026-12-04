@@ -934,13 +934,14 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
     error_24h = db.query(Log).filter(Log.level == "ERROR", Log.created_at >= since).count()
 
     # Lazy import avoids coupling API module initialization to worker startup.
-    from app.worker import _worker_runtime
+    from app.worker import _worker_runtime, _worker_runtime_lock
     workers = []
     running_workers = 0
     not_confirmed_workers = 0
     worker_errors = 0
     for q in active_queries:
-        state = dict(_worker_runtime.get(q.id) or {})
+        with _worker_runtime_lock:
+            state = dict(_worker_runtime.get(q.id) or {})
         heartbeat = state.get("heartbeat_at")
         age = None
         if heartbeat:
@@ -973,7 +974,7 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
     host = {"load_average": None, "memory_total_mb": None, "memory_available_mb": None, "memory_used_percent": None}
     try:
         host["load_average"] = [round(float(v), 2) for v in os.getloadavg()]
-    except (AttributeError, OSError, TypeError, ValueError):
+    except (AttributeError, OSError, TypeError, ValueError, NotImplementedError):
         pass
     try:
         meminfo = {}
