@@ -35,6 +35,7 @@ from app.api import (
     _blacklist_cache,
     check_rate_limit,
     record_failed_login,
+    LoginAttempt,
     IPBlacklist,
     License,
     UserPatch,
