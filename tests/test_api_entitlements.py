@@ -27,6 +27,8 @@ from app.api import (
     admin_list_audit_logs,
     admin_list_users_paginated,
     admin_list_keys_paginated,
+    admin_bulk_user_action,
+    BulkUserAction,
     _login_attempts,
     _blacklist_cache,
     check_rate_limit,
@@ -526,6 +528,43 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(key_page["total"], 1)
         self.assertEqual(key_page["items"][0]["key"], "LP-PAGE-ACTIVE")
+
+
+    def test_admin_bulk_suspend_stops_only_selected_customers_queries(self):
+        customer_a = self.make_user("bulk-a")
+        customer_b = self.make_user("bulk-b")
+        admin = self.make_user("bulk-admin", is_admin=True)
+        account_a = self.make_account(customer_a)
+        account_b = self.make_account(customer_b)
+        query_a = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_a.id}, "content": "a"}}]',
+            channel_id="123456789012345",
+            status="active",
+        )
+        query_b = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account_b.id}, "content": "b"}}]',
+            channel_id="123456789012345",
+            status="active",
+        )
+        self.db.add_all([query_a, query_b])
+        self.db.commit()
+
+        result = admin_bulk_user_action(
+            inp=BulkUserAction(ids=[customer_a.id], action="suspend"),
+            user=admin,
+            db=self.db,
+        )
+        self.assertEqual(result["changed"], 1)
+        self.db.refresh(customer_a)
+        self.db.refresh(customer_b)
+        self.db.refresh(query_a)
+        self.db.refresh(query_b)
+        self.assertTrue(customer_a.is_suspended)
+        self.assertFalse(customer_b.is_suspended)
+        self.assertEqual(query_a.status, "stopped")
+        self.assertEqual(query_b.status, "active")
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
