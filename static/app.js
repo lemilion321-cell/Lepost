@@ -510,12 +510,30 @@ async function loadBroadcastCurrent() {
   const box = $('bc-current');
   try {
     const r = await api('/admin/broadcast');
+    await loadBroadcastHistory();
     if (!r || !r.message) {
       box.innerHTML = '<p class="hint">Tidak ada broadcast aktif.</p>';
       return;
     }
     box.innerHTML = `<div class="notice notice-${esc(r.type||'info')}"><div><p class="notice-title">Broadcast aktif</p><p class="notice-msg">${esc(r.message)}</p></div></div>`;
   } catch { box.innerHTML = '<p class="hint">Gagal memuat broadcast.</p>'; }
+}
+
+async function loadBroadcastHistory() {
+  const box = $('bc-history');
+  if (!box) return;
+  try {
+    const rows = await api('/admin/broadcast/history');
+    box.innerHTML = rows.length ? rows.map(r => `
+      <div class="acc-row col">
+        <div class="row-top">
+          <span class="badge ${r.type === 'danger' ? 'badge-bad' : r.type === 'warn' ? 'pill-warn' : 'badge-adm'}">${esc(r.type || 'info')}</span>
+          ${r.active ? '<span class="badge badge-ok">Aktif</span>' : '<span class="hint">Arsip</span>'}
+          <span class="hint">${esc(fmtDate(r.created_at))}</span>
+        </div>
+        <p class="acc-meta" style="white-space:pre-wrap">${esc(r.message)}</p>
+      </div>`).join('') : '<p class="hint">Belum ada riwayat broadcast.</p>';
+  } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
 }
 
 async function clearBroadcast() {
