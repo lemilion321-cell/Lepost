@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -469,12 +469,12 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
     """Daftar mandiri pakai key dari admin."""
     client_ip = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
     # Rate limit: cegah brute-force key / spam akun
-    check_rate_limit(client_ip)
+    check_rate_limit(client_ip, db)
     # Bug #1 fix: SELECT FOR UPDATE untuk hindari race condition dua request
     # dengan username berbeda tapi key sama lolos cek used_by bersamaan
     lic = db.query(License).filter_by(key=inp.key.upper()).with_for_update().first()
     if not lic:
-        record_failed_login(client_ip)
+        record_failed_login(client_ip, db)
         raise HTTPException(400, "Key tidak ditemukan")
     if lic.used_by:
         record_failed_login(client_ip)
@@ -498,7 +498,7 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
         allow_dashboard=lic.allow_dashboard,
     ))
     db.commit()
-    reset_rate_limit(client_ip)
+    reset_rate_limit(client_ip, db)
     return {"token": make_token(u)}
 
 
@@ -514,69 +514,114 @@ def _load_blacklist(db: Session):
     _blacklist_cache = {r.ip for r in rows}
     _blacklist_loaded = True
 
-# === RATE LIMIT LOGIN ===
-_login_attempts = {}
+# === PERSISTENT LOGIN RATE LIMIT ===
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 300
 RATE_LIMIT_LOCKOUT = 900
-
-def check_rate_limit(ip):
-    from datetime import datetime, timedelta
-    now = datetime.utcnow()
-    entry = _login_attempts.get(ip)
-    if entry:
-        if entry.get("locked_until") and now < entry["locked_until"]:
-            sisa = int((entry["locked_until"] - now).total_seconds() / 60) + 1
-            raise HTTPException(status_code=429, detail=f"Terlalu banyak percobaan. Coba lagi dalam {sisa} menit.")
-        # Reset the rolling attempt window without erasing accumulated lockouts.
-        if (now - entry["first_attempt"]).total_seconds() > RATE_LIMIT_WINDOW:
-            entry["count"] = 0
-            entry["first_attempt"] = now
-            entry["locked_until"] = None
-
 AUTO_BAN_LOCKOUT_THRESHOLD = 3
 
-def _auto_ban_ip(ip: str):
-    """Simpan IP ke tabel ip_blacklist kalau belum ada."""
+
+def _client_ip(request: Request) -> str:
+    # Use the client address resolved by the ASGI server's trusted proxy handling.
+    # Do not trust arbitrary X-Forwarded-For headers from the public request.
+    return (request.client.host if request.client else "unknown")[:45]
+
+
+def check_rate_limit(ip: str, db: Session = None):
+    owns_session = db is None
+    session = db or SessionLocal()
+    now = utcnow()
     try:
-        ipaddress.ip_address(ip)
-        db = SessionLocal()
+        entry = session.query(LoginAttempt).filter_by(ip_address=ip).with_for_update().first()
+        if not entry:
+            return
+        if entry.locked_until and now < entry.locked_until:
+            remaining = int((entry.locked_until - now).total_seconds() / 60) + 1
+            raise HTTPException(status_code=429, detail=f"Terlalu banyak percobaan. Coba lagi dalam {remaining} menit.")
+        if (now - entry.first_attempt).total_seconds() > RATE_LIMIT_WINDOW:
+            entry.count = 0
+            entry.first_attempt = now
+            entry.locked_until = None
+            entry.updated_at = now
+            session.commit()
+    finally:
+        if owns_session:
+            session.close()
+
+
+def _auto_ban_ip(ip: str, db: Session = None):
+    """Persist an IP blacklist entry after repeated lockouts."""
+    owns_session = db is None
+    session = db or SessionLocal()
+    try:
         try:
-            existing = db.query(IPBlacklist).filter_by(ip=ip).first()
-            if not existing:
-                db.add(IPBlacklist(ip=ip, reason="Auto-ban: too many failed logins"))
-                db.commit()
-                _blacklist_cache.add(ip)
-        finally:
-            db.close()
+            ipaddress.ip_address(ip)
+        except ValueError:
+            return
+        existing = session.query(IPBlacklist).filter_by(ip=ip).first()
+        if not existing:
+            session.add(IPBlacklist(ip=ip, reason="Auto-ban: too many failed logins"))
+            session.flush()
+            _blacklist_cache.add(ip)
     except Exception:
         log.exception("_auto_ban_ip error")
+        if owns_session:
+            session.rollback()
+    finally:
+        if owns_session:
+            if session.new:
+                session.commit()
+            session.close()
 
-def record_failed_login(ip):
-    from datetime import datetime, timedelta
-    now = datetime.utcnow()
-    entry = _login_attempts.get(ip)
-    if not entry:
-        entry = {"count": 0, "first_attempt": now, "locked_until": None, "lockout_count": 0}
-        _login_attempts[ip] = entry
-    elif (now - entry["first_attempt"]).total_seconds() > RATE_LIMIT_WINDOW:
-        entry["count"] = 0
-        entry["first_attempt"] = now
-        entry["locked_until"] = None
 
-    entry["count"] += 1
-    if entry["count"] >= RATE_LIMIT_MAX:
-        entry["locked_until"] = now + timedelta(seconds=RATE_LIMIT_LOCKOUT)
-        entry["lockout_count"] = entry.get("lockout_count", 0) + 1
-        if entry["lockout_count"] >= AUTO_BAN_LOCKOUT_THRESHOLD:
-            _auto_ban_ip(ip)
+def record_failed_login(ip: str, db: Session = None):
+    owns_session = db is None
+    session = db or SessionLocal()
+    now = utcnow()
+    try:
+        entry = session.query(LoginAttempt).filter_by(ip_address=ip).with_for_update().first()
+        if entry is None:
+            entry = LoginAttempt(
+                ip_address=ip,
+                count=0,
+                first_attempt=now,
+                lockout_count=0,
+                updated_at=now,
+            )
+            session.add(entry)
+            session.flush()
+        elif (now - entry.first_attempt).total_seconds() > RATE_LIMIT_WINDOW:
+            entry.count = 0
+            entry.first_attempt = now
+            entry.locked_until = None
 
-def reset_rate_limit(ip):
-    _login_attempts.pop(ip, None)
+        entry.count += 1
+        entry.updated_at = now
+        if entry.count >= RATE_LIMIT_MAX:
+            entry.locked_until = now + timedelta(seconds=RATE_LIMIT_LOCKOUT)
+            entry.lockout_count += 1
+            if entry.lockout_count >= AUTO_BAN_LOCKOUT_THRESHOLD:
+                _auto_ban_ip(ip, session)
+        session.commit()
+    finally:
+        if owns_session:
+            session.close()
+
+
+def reset_rate_limit(ip: str, db: Session = None):
+    owns_session = db is None
+    session = db or SessionLocal()
+    try:
+        session.query(LoginAttempt).filter_by(ip_address=ip).delete(synchronize_session=False)
+        session.commit()
+    finally:
+        if owns_session:
+            session.close()
+
 
 @router.post("/login")
 def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
-    client_ip = request.headers.get('x-forwarded-for', request.client.host).split(',')[0].strip()
+    client_ip = _client_ip(request)
     check_rate_limit(client_ip)
     u = db.query(User).filter_by(username=inp.username).first()
     if not u or not verify_pw(inp.password, u.password_hash):
