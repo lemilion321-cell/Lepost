@@ -3,3 +3,33 @@ __pycache__/
 data.db
 data.db-*
 .secret
+
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+.secret*
+
+# Local databases and exports
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+*.backup
+
+# Local archives and deployment bundles
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Local Python/runtime artifacts
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.log
