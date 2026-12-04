@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from app.api import (
     QueryIn,
     TargetIn,
+    UserPatch,
     add_query,
     admin_patch_user,
     admin_user_logs,
@@ -26,7 +27,6 @@ from app.models import (
     SessionLocal,
     User,
     UserLicense,
-    UserPatch,
     engine,
     utcnow,
 )
