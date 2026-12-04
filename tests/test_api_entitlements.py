@@ -20,6 +20,7 @@ from app.api import (
     admin_user_logs,
     get_activity,
     get_stats,
+    list_accounts,
 )
 from app.models import (
     Account,
@@ -177,6 +178,20 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
         self.assertTrue(license_row.allow_bypass)
         self.assertTrue(license_row.allow_dashboard)
         self.assertGreater(license_row.expires_at, utcnow())
+
+
+    def test_account_token_status_is_unknown_until_discord_api_validation(self):
+        user = self.make_user("token-status")
+        self.db.add(Account(
+            owner_id=user.id,
+            label="legacy-token",
+            token_enc="legacy-plaintext-token",
+        ))
+        self.db.commit()
+
+        rows = list_accounts(user=user, db=self.db)
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["token_valid"])
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
