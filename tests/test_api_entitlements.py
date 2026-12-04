@@ -614,7 +614,9 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
 
         support_profile = me(user=support_user, db=self.db)
         self.assertEqual(support_profile["admin_role"], "support")
-        self.assertTrue(support_profile["is_admin"])
+        self.assertFalse(support_profile["is_admin"])
+        self.assertTrue(support_profile["is_staff"])
+        self.assertTrue(support_profile["can_access_admin"])
         self.assertIn("support.manage", support_profile["admin_permissions"])
 
         listed = admin_list_staff(user=owner, db=self.db)
