@@ -379,6 +379,8 @@ async function copyText(t) {
 
 let _activeAdminTab = 'keys';
 function setAdminTab(tab) {
+  const allowed = ['keys', 'users', 'stats', 'broadcast', 'blacklist'];
+  if (!allowed.includes(tab)) tab = 'keys';
   _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
@@ -387,11 +389,13 @@ function setAdminTab(tab) {
   $('atab-stats').hidden = tab !== 'stats';
   $('atab-broadcast').hidden = tab !== 'broadcast';
   $('atab-blacklist').hidden = tab !== 'blacklist';
-  if (tab === 'blacklist') loadBlacklist();
-  if (tab === 'users') loadAdminUsers();
+
+  // Muat hanya panel yang dipilih; jangan ikut memanggil endpoint Key di tab lain.
+  if (tab === 'keys') loadAdminKeys();
+  else if (tab === 'users') loadAdminUsers();
   else if (tab === 'stats') loadAdminStats();
   else if (tab === 'broadcast') loadBroadcastCurrent();
-  else loadAdminKeys();
+  else if (tab === 'blacklist') loadBlacklist();
 }
 
 function openAdmin(opener) { navigate('admin'); }
@@ -403,10 +407,12 @@ const fmtDate = iso => iso
 function filterAdminRows(listId, searchId, statusId) {
   const list = $(listId), search = $(searchId), status = statusId ? $(statusId) : null;
   if (!list || !search) return;
-  const term = search.value.trim().toLowerCase();
+  const term = search.value.trim().toLocaleLowerCase('id-ID');
   const selected = status ? status.value : 'all';
-  [...list.children].forEach(row => {
-    const matchesText = row.textContent.toLowerCase().includes(term);
+  Array.from(list.children).forEach(row => {
+    // Abaikan placeholder kosong/loading; filter hanya kartu data.
+    if (!row.classList.contains('acc-row') && !row.classList.contains('acc-item')) return;
+    const matchesText = row.textContent.toLocaleLowerCase('id-ID').includes(term);
     const matchesStatus = !status || selected === 'all' || row.dataset.keyStatus === selected;
     row.hidden = !(matchesText && matchesStatus);
   });
@@ -562,6 +568,8 @@ async function loadAdminKeys() {
             </div>
           </div>`).join('')
       : '<p class="hint">Belum ada key.</p>';
+    // Pertahankan filter setelah refresh otomatis atau setelah aksi key.
+    filterAdminRows('key-list', 'key-search', 'key-status-filter');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -624,6 +632,7 @@ async function loadAdminUsers() {
           </div>
         </div>`}
       </div>`).join('');
+    filterAdminRows('user-list', 'user-search');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -2214,6 +2223,16 @@ document.querySelectorAll('[data-auth]').forEach(b =>
   b.addEventListener('click', () => setAuthTab(b.dataset.auth)));
 document.querySelectorAll('[data-atab]').forEach(b =>
   b.addEventListener('click', () => setAdminTab(b.dataset.atab)));
+
+// Admin search/filter uses explicit listeners (not inline HTML handlers).
+$('key-search')?.addEventListener('input', () =>
+  filterAdminRows('key-list', 'key-search', 'key-status-filter'));
+$('key-status-filter')?.addEventListener('change', () =>
+  filterAdminRows('key-list', 'key-search', 'key-status-filter'));
+$('user-search')?.addEventListener('input', () =>
+  filterAdminRows('user-list', 'user-search'));
+$('blacklist-search')?.addEventListener('input', () =>
+  filterAdminRows('blacklist-list', 'blacklist-search'));
 $('form-post')?.addEventListener('submit', submitPost);
 $('form-bypass')?.addEventListener('submit', submitBypass);
 $('form-acc-dlg')?.addEventListener('submit', submitAccount);
@@ -2352,6 +2371,7 @@ async function loadBlacklist() {
         <button class="btn btn-sm btn-danger" onclick="unbanIP(${r.id}, '${esc(r.ip)}')">Unban</button>
       </div>
     `).join('');
+    filterAdminRows('blacklist-list', 'blacklist-search');
   } catch(e) {
     box.innerHTML = '<p class="hint">Gagal memuat blacklist.</p>';
   }

@@ -1013,3 +1013,62 @@ button.pill { cursor: pointer; font: inherit; }
   max-height: 90vh;
   overflow-y: auto;
 }
+
+
+/* ── Admin panel controls: native LePost styling ── */
+.admin-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.admin-tabs::-webkit-scrollbar { display: none; }
+.admin-tabs button {
+  flex: 1 0 auto;
+  min-width: max-content;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--r) - 3px);
+  font-size: 12.5px;
+  letter-spacing: .01em;
+}
+.admin-tabs button[aria-pressed="true"] {
+  background: var(--flame);
+  border-color: var(--flame);
+  color: #1a0d07;
+  box-shadow: 0 2px 8px rgba(200,122,74,.16);
+}
+.admin-tabs button:not([aria-pressed="true"]) {
+  background: var(--card);
+  border-color: var(--line-soft);
+  color: var(--text2);
+}
+.admin-tabs button:not([aria-pressed="true"]):hover {
+  background: var(--surface);
+  border-color: var(--flame-line);
+  color: var(--text);
+}
+.admin-key-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 168px);
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.admin-search-control,
+.admin-status-control {
+  min-width: 0;
+  min-height: 42px;
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.admin-search-wide { width: 100%; margin-bottom: 12px; }
+.admin-status-control { width: 100%; padding-right: 30px; }
+@media (max-width: 380px) {
+  .admin-key-tools { grid-template-columns: 1fr; }
+  .admin-tabs button { padding: 0 12px; }
+}
