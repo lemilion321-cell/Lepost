@@ -118,6 +118,15 @@ class Log(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class AdminStaff(Base):
+    __tablename__ = "admin_staff"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    role: Mapped[str] = mapped_column(String(24), default="support")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
     id: Mapped[int] = mapped_column(primary_key=True)
