@@ -46,6 +46,10 @@ from app.api import (
     admin_assign_staff,
     admin_list_staff,
     admin_remove_staff,
+    admin_create_user_note,
+    admin_list_user_notes,
+    AdminNoteIn,
+    admin_del_user,
     StaffCreateIn,
     _require_admin,
     _require_owner,
@@ -67,6 +71,7 @@ from app.models import (
     User,
     UserLicense,
     AdminStaff,
+    AdminNote,
     engine,
     utcnow,
 )
@@ -654,6 +659,32 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(customer_view["messages"]), 1)
         with self.assertRaises(HTTPException):
             admin_list_audit_logs(user=staff, db=self.db)
+
+
+    def test_admin_customer_notes_are_private_and_preserved_after_user_deletion(self):
+        admin = self.make_user("notes-admin", is_admin=True)
+        customer = self.make_user("notes-customer")
+        self.db.commit()
+
+        created = admin_create_user_note(
+            uid=customer.id,
+            inp=AdminNoteIn(note="Customer requested a callback next week."),
+            user=admin,
+            db=self.db,
+        )
+        note_id = created["id"]
+        rows = admin_list_user_notes(uid=customer.id, user=admin, db=self.db)
+        self.assertEqual(len(rows["items"]), 1)
+        self.assertEqual(rows["items"][0]["note"], "Customer requested a callback next week.")
+
+        with self.assertRaises(HTTPException):
+            admin_list_user_notes(uid=customer.id, user=customer, db=self.db)
+
+        admin_del_user(uid=customer.id, user=admin, db=self.db)
+        note = self.db.get(AdminNote, note_id)
+        self.assertIsNotNone(note)
+        self.assertIsNone(note.user_id)
+        self.assertEqual(note.note, "Customer requested a callback next week.")
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
