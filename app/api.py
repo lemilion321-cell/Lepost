@@ -124,8 +124,7 @@ def _write_audit(
     """Add a structured audit event to the same DB transaction as the action."""
     ip = ""
     if request is not None:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        ip = (forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else ""))[:45]
+        ip = _client_ip(request)
     db.add(AuditLog(
         actor_id=actor.id,
         action=action[:64],
