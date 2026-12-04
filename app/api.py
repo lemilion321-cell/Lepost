@@ -1576,24 +1576,22 @@ def admin_bulk_user_action(
     if not ids or len(ids) > 100:
         raise HTTPException(400, "Pilih 1 sampai 100 user.")
     targets = db.query(User).filter(User.id.in_(ids), User.is_admin == False).all()
-    changed = 0
-    for target in targets:
-        if inp.action == "suspend":
+    changed = len(targets)
+    if inp.action == "suspend":
+        for target in targets:
             target.is_suspended = True
-            owned = _owned_ids(db, target)
-            for query in db.query(Query).filter_by(status="active").all():
-                if _q_acc_ids(query) & owned:
-                    query.status = "stopped"
-            changed += 1
-        elif inp.action == "activate":
+    elif inp.action == "activate":
+        for target in targets:
             target.is_suspended = False
-            changed += 1
-        elif inp.action == "stop_queries":
-            owned = _owned_ids(db, target)
+
+    if inp.action in ("suspend", "stop_queries"):
+        owned_ids = set()
+        for target in targets:
+            owned_ids.update(_owned_ids(db, target))
+        if owned_ids:
             for query in db.query(Query).filter_by(status="active").all():
-                if _q_acc_ids(query) & owned:
+                if _q_acc_ids(query) & owned_ids:
                     query.status = "stopped"
-            changed += 1
     _write_audit(db, user, "users_bulk_action", "user", None, {
         "action": inp.action, "requested": len(ids), "changed": changed,
     })
