@@ -411,7 +411,7 @@ function filterAdminRows(listId, searchId, statusId) {
   const selected = status ? status.value : 'all';
   Array.from(list.children).forEach(row => {
     // Abaikan placeholder kosong/loading; filter hanya kartu data.
-    if (!row.classList.contains('acc-row')) return;
+    if (!row.classList.contains('acc-row') && !row.classList.contains('acc-item')) return;
     const matchesText = row.textContent.toLocaleLowerCase('id-ID').includes(term);
     const matchesStatus = !status || selected === 'all' || row.dataset.keyStatus === selected;
     row.hidden = !(matchesText && matchesStatus);
@@ -632,6 +632,7 @@ async function loadAdminUsers() {
           </div>
         </div>`}
       </div>`).join('');
+    filterAdminRows('user-list', 'user-search');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -2370,6 +2371,7 @@ async function loadBlacklist() {
         <button class="btn btn-sm btn-danger" onclick="unbanIP(${r.id}, '${esc(r.ip)}')">Unban</button>
       </div>
     `).join('');
+    filterAdminRows('blacklist-list', 'blacklist-search');
   } catch(e) {
     box.innerHTML = '<p class="hint">Gagal memuat blacklist.</p>';
   }
