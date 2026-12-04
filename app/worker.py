@@ -43,8 +43,9 @@ MIN_DELAY_SEC = 5.0
 #   3. Di bawah lock: kurangi pending; kalau pending == 0 → naikan turn & set event
 #   4. Tunggu event advance kalau cur_turn != global_turn (semua query satu giliran)
 
-_global_turn:    dict = {}   # {uid: int}
-_bypass_pending: dict = {}   # {uid: int}  — query yang belum report selesai giliran ini
+_global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
+_bypass_pending: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
+_bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
 _bypass_lock:    dict = {}   # {uid: asyncio.Lock}
 _bypass_advance: dict = {}   # {uid: asyncio.Event}
 
@@ -569,27 +570,29 @@ async def run_query_loop(q_id: int):
                 _log(q_id, "INFO", "Query dihentikan otomatis: masa aktif lisensi habis.")
                 return
 
-            # ── Koordinasi bypass: ambil giliran, post, lalu report selesai ──
+            # ── Koordinasi bypass: semua query pakai turn yang sama ──
+            # _global_turn[uid] hanya naik setelah SEMUA query aktif selesai 1 giliran.
+            # _bypass_done[uid][turn] = jumlah query yang sudah selesai giliran ini.
             if owner_id is not None and cfg["type"] == "bypass":
-                lock  = _bp_lock(owner_id)
-                event = _bp_event(owner_id)
+                lock = _bp_lock(owner_id)
 
-                # 1. Daftarkan diri & ambil cur_turn
                 async with lock:
                     cur_turn = _global_turn.get(owner_id, 0)
-                    _bypass_pending[owner_id] = _bypass_pending.get(owner_id, 0) + 1
 
-                # 2. Post dengan giliran saat ini
                 attempted = await _post_once(cfg, cur_turn)
 
-                # 3. Report selesai; kalau semua query sudah selesai → naikan turn
-                async with lock:
-                    _bypass_pending[owner_id] = max(0, _bypass_pending.get(owner_id, 1) - 1)
-                    if _bypass_pending[owner_id] == 0:
-                        _global_turn[owner_id] = cur_turn + 1
-                        # Ganti event supaya semua yang nunggu di-wake
-                        _bypass_advance[owner_id] = asyncio.Event()
-                        event.set()  # wake semua yang nunggu giliran lama
+                if attempted and attempted != _INVALID_TOKEN:
+                    async with lock:
+                        # Pastikan turn belum berubah saat kita dapat lock
+                        if _global_turn.get(owner_id, 0) == cur_turn:
+                            done = _bypass_pending.get(owner_id, 0) + 1
+                            _bypass_pending[owner_id] = done
+                            # Hitung berapa query bypass aktif milik user ini
+                            total = _bypass_total.get(owner_id, 0)
+                            if total > 0 and done >= total:
+                                # Semua query sudah selesai giliran ini → naikan turn
+                                _global_turn[owner_id] = cur_turn + 1
+                                _bypass_pending[owner_id] = 0
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)

@@ -84,11 +84,15 @@ async def expiry_notify_loop():
 
 async def manager_loop(app: FastAPI):
     """Tiap 5 detik: nyalain worker buat query 'active', matiin worker buat yang udah stop/kehapus."""
+    from app.worker import _bypass_total, _bp_lock, _bypass_pending, _global_turn
+    from app.models import Account
+    import json as _json
     tick = 0
     while True:
         db = SessionLocal()
         try:
-            active_ids = {row[0] for row in db.query(Query.id).filter_by(status="active").all()}
+            active_qs = db.query(Query).filter_by(status="active").all()
+            active_ids = {q.id for q in active_qs}
             tasks = app.state.tasks
             new_qids = [qid for qid in active_ids if tasks.get(qid) is None or tasks[qid].done()]
             for i, qid in enumerate(new_qids):
@@ -99,6 +103,29 @@ async def manager_loop(app: FastAPI):
                 if qid not in active_ids:
                     tasks[qid].cancel()
                     del tasks[qid]
+
+            # Update _bypass_total: hitung query bypass aktif per owner_id
+            owner_bypass_count: dict = {}
+            for q in active_qs:
+                if q.query_type != "bypass":
+                    continue
+                try:
+                    targets = _json.loads(q.bypass_data or "[]")
+                except Exception:
+                    targets = []
+                if not targets:
+                    continue
+                acc = db.get(Account, targets[0].get("account_id"))
+                if not acc:
+                    continue
+                uid = acc.owner_id
+                owner_bypass_count[uid] = owner_bypass_count.get(uid, 0) + 1
+            for uid, cnt in owner_bypass_count.items():
+                _bypass_total[uid] = cnt
+            # Bersihkan owner yang sudah tidak punya query bypass aktif
+            for uid in list(_bypass_total.keys()):
+                if uid not in owner_bypass_count:
+                    del _bypass_total[uid]
             if tick % 720 == 0:  # ~tiap 1 jam
                 _prune_logs()
         except asyncio.CancelledError:
