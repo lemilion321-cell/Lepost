@@ -375,6 +375,13 @@
           </select>
           <button type="button" class="btn btn-sm" onclick="loadAdminUsers(true)">Terapkan filter</button>
         </div>
+        <div class="admin-bulk-tools">
+          <label class="label"><input type="checkbox" id="user-select-page" onchange="toggleSelectAllUsers(this.checked)"> Pilih halaman</label>
+          <select id="user-bulk-action" class="input admin-status-control" aria-label="Aksi massal user">
+            <option value="">Aksi massal</option><option value="suspend">Suspend user</option><option value="activate">Aktifkan user</option><option value="stop_queries">Stop query user</option>
+          </select>
+          <button type="button" class="btn btn-sm" onclick="applyBulkUserAction()">Jalankan</button>
+        </div>
         <div id="user-list" class="acc-list"></div>
         <div class="admin-pagination">
           <button type="button" id="user-page-prev" class="btn btn-sm" onclick="changeAdminUserPage(-1)">Sebelumnya</button>
