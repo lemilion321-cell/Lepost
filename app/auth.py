@@ -31,7 +31,8 @@ def make_token(user: User) -> str:
 
 def _ensure_not_suspended(user: User, request_path: str):
     """Keep /me readable for the suspended-account screen; block all other protected APIs."""
-    if user.is_suspended and request_path.rstrip("/") != "/api/me":
+    path = request_path.rstrip("/")
+    if user.is_suspended and path != "/api/me" and not path.startswith("/api/support/tickets"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun kamu disuspend. Hubungi admin.")
 
 

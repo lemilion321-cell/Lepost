@@ -3,7 +3,7 @@
    Perbaikan: /me, /public, /signup, /redeem, /admin/*, broadcast, grafik, undefined. */
 
 const API = '/api';
-const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'accounts', 'rpc', 'admin'];
+const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'support', 'accounts', 'rpc', 'admin'];
 const REFRESH_MS = 10000;
 
 const state = {
@@ -381,7 +381,7 @@ let _activeAdminTab = 'keys';
 let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
 function setAdminTab(tab) {
-  const allowed = ['keys', 'users', 'stats', 'monitoring', 'broadcast', 'blacklist'];
+  const allowed = ['keys', 'users', 'stats', 'monitoring', 'support', 'security', 'broadcast', 'blacklist'];
   if (!allowed.includes(tab)) tab = 'keys';
   _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
@@ -390,6 +390,8 @@ function setAdminTab(tab) {
   $('atab-users').hidden = tab !== 'users';
   $('atab-stats').hidden = tab !== 'stats';
   $('atab-monitoring').hidden = tab !== 'monitoring';
+  $('atab-support').hidden = tab !== 'support';
+  $('atab-security').hidden = tab !== 'security';
   $('atab-broadcast').hidden = tab !== 'broadcast';
   $('atab-blacklist').hidden = tab !== 'blacklist';
 
@@ -406,7 +408,9 @@ function setAdminTab(tab) {
         loadAdminMonitoring();
       }
     }, 15000);
-  } else if (tab === 'broadcast') loadBroadcastCurrent();
+  } else if (tab === 'support') loadAdminSupportTickets();
+  else if (tab === 'security') loadAdminSecurity();
+  else if (tab === 'broadcast') loadBroadcastCurrent();
   else if (tab === 'blacklist') loadBlacklist();
 }
 
@@ -490,6 +494,131 @@ async function loadAdminMonitoring() {
     if (updated) updated.textContent = 'Data tidak tersedia.';
   } finally {
     _adminMonitorLoading = false;
+  }
+}
+
+async function loadAdminSupportTickets() {
+  const box = $('admin-support-list');
+  if (!box) return;
+  const search = $('admin-support-search')?.value.trim() || '';
+  const status = $('admin-support-status')?.value || '';
+  const params = new URLSearchParams({ page: '1', per_page: '50', search });
+  if (status) params.set('status_filter', status);
+  try {
+    const result = await api('/admin/support/tickets?' + params.toString());
+    const items = result.items || [];
+    box.innerHTML = items.length ? items.map(ticket => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">#${esc(String(ticket.id))} · ${esc(ticket.subject)}</p><span class="badge ${ticket.status === 'open' ? 'pill-warn' : 'badge-adm'}">${esc(ticket.status)}</span></div>
+        <p class="acc-meta">${esc(ticket.username)} · ${esc(ticket.priority)} · ${esc(String(ticket.message_count))} pesan · ${esc(fmtDate(ticket.updated_at))}</p>
+        <p class="acc-meta">${esc(ticket.last_message || 'Belum ada pesan')}</p>
+        <button type="button" class="btn btn-sm" onclick="openAdminSupportTicket(${Number(ticket.id)})">Buka tiket</button>
+      </div>`).join('') : '<p class="hint">Belum ada tiket untuk filter ini.</p>';
+  } catch (e) {
+    box.innerHTML = errorBlock('Tiket gagal dimuat', e.message);
+  }
+}
+
+async function openAdminSupportTicket(id) {
+  const box = $('admin-support-detail');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '<p class="hint">Memuat detail tiket...</p>';
+  try {
+    const ticket = await api(`/support/tickets/${id}`);
+    const messages = (ticket.messages || []).map(item => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">${esc(item.sender)}</p><span class="badge ${item.internal ? 'pill-warn' : 'badge-adm'}">${item.internal ? 'Internal' : 'Pesan'}</span></div>
+        <p class="acc-meta">${esc(fullTime(item.created_at))}</p>
+        <p class="acc-meta" style="white-space:pre-wrap">${esc(item.message)}</p>
+      </div>`).join('');
+    box.innerHTML = `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Tiket #${esc(String(ticket.id))} · ${esc(ticket.subject)}</p><span class="badge badge-adm">${esc(ticket.username)}</span></div>
+        <div class="two-col">
+          <div class="field"><label class="label" for="admin-ticket-status">Status</label><select id="admin-ticket-status" class="input">
+            <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+            <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>Diproses</option>
+            <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Selesai</option>
+            <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Ditutup</option>
+          </select></div>
+          <div class="field"><label class="label" for="admin-ticket-priority">Prioritas</label><select id="admin-ticket-priority" class="input">
+            <option value="low" ${ticket.priority === 'low' ? 'selected' : ''}>Low</option>
+            <option value="normal" ${ticket.priority === 'normal' ? 'selected' : ''}>Normal</option>
+            <option value="high" ${ticket.priority === 'high' ? 'selected' : ''}>High</option>
+            <option value="urgent" ${ticket.priority === 'urgent' ? 'selected' : ''}>Urgent</option>
+          </select></div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="saveAdminSupportTicket(${Number(id)})">Simpan status</button>
+      </div>
+      <h3 class="sub-h">Percakapan</h3>
+      ${messages || '<p class="hint">Belum ada pesan.</p>'}
+      <form class="acc-form" onsubmit="replyAdminSupportTicket(event, ${Number(id)})">
+        <div class="field"><label class="label" for="admin-ticket-reply">Balasan admin</label><textarea id="admin-ticket-reply" class="textarea" rows="3" maxlength="3000" required></textarea></div>
+        <label class="label"><input type="checkbox" id="admin-ticket-internal"> Catatan internal (tidak terlihat pelanggan)</label>
+        <button type="submit" class="btn btn-primary">Kirim balasan</button>
+      </form>`;
+  } catch (e) {
+    box.innerHTML = errorBlock('Detail tiket gagal dimuat', e.message);
+  }
+}
+
+async function replyAdminSupportTicket(event, id) {
+  event.preventDefault();
+  const message = $('admin-ticket-reply')?.value.trim();
+  if (!message) return;
+  try {
+    await api(`/support/tickets/${id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ message, internal: !!$('admin-ticket-internal')?.checked })
+    });
+    toast('Balasan terkirim.');
+    await openAdminSupportTicket(id);
+    await loadAdminSupportTickets();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function saveAdminSupportTicket(id) {
+  const status = $('admin-ticket-status')?.value;
+  const priority = $('admin-ticket-priority')?.value;
+  try {
+    await api(`/admin/support/tickets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, priority })
+    });
+    toast('Status tiket diperbarui.');
+    await openAdminSupportTicket(id);
+    await loadAdminSupportTickets();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function loadAdminSecurity() {
+  const auditBox = $('security-audit-list');
+  const loginBox = $('security-login-list');
+  if (!auditBox || !loginBox) return;
+  auditBox.innerHTML = '<p class="hint">Memuat audit log...</p>';
+  loginBox.innerHTML = '<p class="hint">Memuat riwayat login...</p>';
+  try {
+    const [all, logins] = await Promise.all([
+      api('/admin/audit-logs?page=1&per_page=50'),
+      api('/admin/audit-logs?page=1&per_page=50&action=admin_login')
+    ]);
+    const render = items => items.length ? items.map(item => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">${esc(item.action)}</p><span class="badge badge-adm">${esc(item.actor)}</span></div>
+        <p class="acc-meta">${esc(item.target_type)} ${item.target_id == null ? '' : '#' + esc(String(item.target_id))} · ${esc(fullTime(item.created_at))}</p>
+        <p class="acc-meta">IP: ${esc(item.ip_address || 'Tidak tercatat')}</p>
+        <p class="hint">${esc(JSON.stringify(item.details || {}))}</p>
+      </div>`).join('') : '<p class="hint">Belum ada catatan.</p>';
+    auditBox.innerHTML = render(all.items || []);
+    loginBox.innerHTML = render(logins.items || []);
+  } catch (e) {
+    auditBox.innerHTML = errorBlock('Security log gagal dimuat', e.message);
+    loginBox.innerHTML = '<p class="hint">Data login tidak tersedia.</p>';
   }
 }
 
@@ -912,6 +1041,87 @@ document.querySelectorAll('.overlay').forEach(o => {
   });
 });
 
+async function loadSupportTickets() {
+  const box = $('support-ticket-list');
+  if (!box) return;
+  try {
+    const tickets = await api('/support/tickets');
+    box.innerHTML = tickets.length ? tickets.map(ticket => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">#${esc(String(ticket.id))} · ${esc(ticket.subject)}</p><span class="badge ${ticket.status === 'open' || ticket.status === 'in_progress' ? 'pill-warn' : 'badge-adm'}">${esc(ticket.status)}</span></div>
+        <p class="acc-meta">${esc(ticket.priority)} · ${esc(String(ticket.message_count))} pesan · ${esc(fmtDate(ticket.updated_at))}</p>
+        <p class="acc-meta">${esc(ticket.last_message || 'Belum ada balasan')}</p>
+        <button type="button" class="btn btn-sm" onclick="openSupportTicket(${Number(ticket.id)})">Lihat percakapan</button>
+      </div>`).join('') : '<p class="hint">Belum ada tiket bantuan.</p>';
+  } catch (e) {
+    box.innerHTML = errorBlock('Tiket gagal dimuat', e.message);
+  }
+}
+
+async function createSupportTicket(event) {
+  event.preventDefault();
+  const subject = $('support-subject')?.value.trim();
+  const message = $('support-message')?.value.trim();
+  if (!subject || !message) return;
+  try {
+    const result = await api('/support/tickets', {
+      method: 'POST',
+      body: JSON.stringify({ subject, message })
+    });
+    $('form-support-ticket')?.reset();
+    toast('Tiket bantuan berhasil dikirim.');
+    await loadSupportTickets();
+    if (result.ticket?.id) await openSupportTicket(result.ticket.id);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function openSupportTicket(id) {
+  const box = $('support-ticket-detail');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '<p class="hint">Memuat percakapan...</p>';
+  try {
+    const ticket = await api(`/support/tickets/${id}`);
+    const messages = (ticket.messages || []).map(item => `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">${esc(item.sender)}</p><span class="badge badge-adm">${esc(fullTime(item.created_at))}</span></div>
+        <p class="acc-meta" style="white-space:pre-wrap">${esc(item.message)}</p>
+      </div>`).join('');
+    box.innerHTML = `
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Tiket #${esc(String(ticket.id))} · ${esc(ticket.subject)}</p><span class="badge badge-adm">${esc(ticket.status)}</span></div>
+        <p class="acc-meta">Prioritas: ${esc(ticket.priority)}</p>
+      </div>
+      ${messages || '<p class="hint">Belum ada pesan.</p>'}
+      ${ticket.status === 'closed' ? '<p class="hint">Tiket ditutup. Kirim balasan untuk membukanya kembali.</p>' : ''}
+      <form class="acc-form" onsubmit="replySupportTicket(event, ${Number(id)})">
+        <div class="field"><label class="label" for="support-ticket-reply">Balasan</label><textarea id="support-ticket-reply" class="textarea" rows="3" maxlength="3000" required></textarea></div>
+        <button type="submit" class="btn btn-primary">Kirim balasan</button>
+      </form>`;
+  } catch (e) {
+    box.innerHTML = errorBlock('Detail tiket gagal dimuat', e.message);
+  }
+}
+
+async function replySupportTicket(event, id) {
+  event.preventDefault();
+  const message = $('support-ticket-reply')?.value.trim();
+  if (!message) return;
+  try {
+    await api(`/support/tickets/${id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ message, internal: false })
+    });
+    toast('Balasan terkirim.');
+    await openSupportTicket(id);
+    await loadSupportTickets();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
 /* ───────── routing ───────── */
 const currentRoute = () => {
   const p = location.pathname.replace(/^\//, '') || 'dashboard';
@@ -922,7 +1132,7 @@ function navigate(tab, push = true) {
   showTab(tab);
 }
 function showTab(tab) {
-  if (state.me && state.me.is_suspended && tab !== 'accounts' && tab !== 'admin') return;
+  if (state.me && state.me.is_suspended && tab !== 'accounts' && tab !== 'admin' && tab !== 'support') return;
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== tab; });
   const main = document.querySelector('main');
   if (main) main.style.visibility = 'visible';
@@ -931,7 +1141,7 @@ function showTab(tab) {
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  loadStats();
+  if (!state.me?.is_suspended) loadStats();
   loadView(tab);
 }
 window.addEventListener('popstate', () => { const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t); });
@@ -939,17 +1149,18 @@ window.addEventListener('popstate', () => { const t = currentRoute(); if (t !== 
 function loadView(tab) {
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
   if (tab === 'logs') return loadLogs();
+  if (tab === 'support') return loadSupportTickets();
   if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
   if (tab === 'accounts') { loadAccounts().then(() => renderAccountList()); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
   return loadQueries();
 }
 function refreshNow() {
-  loadStats();
+  if (!state.me?.is_suspended) loadStats();
   // Bug #8 fix: loadAccounts tidak dipanggil di refreshNow sehingga daftar akun
   // di state.accounts bisa stale kalau akun diedit dari tab lain atau token diganti.
   // refreshCurrent memanggil refreshNow, jadi loadAccounts ikut terpanggil tiap interval.
-  loadAccounts();
+  if (!state.me?.is_suspended) loadAccounts();
   return loadView(currentRoute());
 }
 function refreshCurrent() {

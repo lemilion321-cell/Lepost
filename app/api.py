@@ -15,14 +15,14 @@ from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Request, APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, validator
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, text, or_
 from sqlalchemy.orm import Session
 
 from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -112,6 +112,30 @@ def _ensure_extra_tables():
 
 
 # ─────────────────────────── helpers ───────────────────────────
+def _write_audit(
+    db: Session,
+    actor: User,
+    action: str,
+    target_type: str = "",
+    target_id: Optional[int] = None,
+    details: Optional[dict] = None,
+    request: Optional[Request] = None,
+):
+    """Add a structured audit event to the same DB transaction as the action."""
+    ip = ""
+    if request is not None:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        ip = (forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else ""))[:45]
+    db.add(AuditLog(
+        actor_id=actor.id,
+        action=action[:64],
+        target_type=target_type[:32],
+        target_id=target_id,
+        ip_address=ip,
+        details_json=json.dumps(details or {}, ensure_ascii=False, separators=(",", ":")),
+    ))
+
+
 def _dump(m, **kw):
     return m.model_dump(**kw) if hasattr(m, "model_dump") else m.dict(**kw)
 
@@ -373,6 +397,21 @@ class KeyIn(BaseModel):
     note: str = Field(default="", max_length=64)
 
 
+class SupportTicketIn(BaseModel):
+    subject: str = Field(min_length=4, max_length=120)
+    message: str = Field(min_length=1, max_length=3000)
+
+
+class SupportMessageIn(BaseModel):
+    message: str = Field(min_length=1, max_length=3000)
+    internal: bool = False
+
+
+class SupportTicketPatch(BaseModel):
+    status: Optional[Literal["open", "in_progress", "resolved", "closed"]] = None
+    priority: Optional[Literal["low", "normal", "high", "urgent"]] = None
+
+
 class UserPatch(BaseModel):
     add_days: Optional[int] = None
     new_password: Optional[str] = Field(default=None, min_length=6)
@@ -531,6 +570,9 @@ def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(401, "Username / password salah")
     if u.is_suspended:
         raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
+    if u.is_admin:
+        _write_audit(db, u, "admin_login", "user", u.id, {}, request)
+        db.commit()
     return {"token": make_token(u)}
 
 
@@ -569,6 +611,110 @@ def redeem(inp: RedeemIn, user: User = Depends(current_user), db: Session = Depe
         ))
     lic.used_by = user.id
     lic.used_at = now
+    db.commit()
+    return {"ok": True}
+
+
+def _ticket_summary(db: Session, ticket: SupportTicket, include_internal: bool = False) -> dict:
+    user = db.get(User, ticket.user_id) if ticket.user_id else None
+    messages_query = db.query(SupportMessage).filter_by(ticket_id=ticket.id)
+    if not include_internal:
+        messages_query = messages_query.filter_by(is_internal=False)
+    messages = messages_query.order_by(SupportMessage.created_at.asc()).all()
+    last = messages[-1] if messages else None
+    return {
+        "id": ticket.id,
+        "user_id": ticket.user_id,
+        "username": user.username if user else "User dihapus",
+        "subject": ticket.subject,
+        "status": ticket.status,
+        "priority": ticket.priority,
+        "created_at": _iso(ticket.created_at),
+        "updated_at": _iso(ticket.updated_at),
+        "message_count": len(messages),
+        "last_message": (last.message[:180] if last else ""),
+    }
+
+
+@router.get("/support/tickets")
+def list_support_tickets(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.is_admin:
+        raise HTTPException(403, "Gunakan panel support admin.")
+    tickets = (
+        db.query(SupportTicket)
+        .filter(SupportTicket.user_id == user.id)
+        .order_by(SupportTicket.updated_at.desc(), SupportTicket.id.desc())
+        .limit(100)
+        .all()
+    )
+    return [_ticket_summary(db, ticket) for ticket in tickets]
+
+
+@router.post("/support/tickets")
+def create_support_ticket(inp: SupportTicketIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.is_admin:
+        raise HTTPException(403, "Admin tidak dapat membuat tiket pelanggan.")
+    subject = inp.subject.strip()
+    message = inp.message.strip()
+    if not subject or not message:
+        raise HTTPException(400, "Subjek dan pesan wajib diisi.")
+    ticket = SupportTicket(user_id=user.id, subject=subject, status="open", priority="normal")
+    db.add(ticket)
+    db.flush()
+    db.add(SupportMessage(ticket_id=ticket.id, sender_id=user.id, message=message, is_internal=False))
+    _write_audit(db, user, "support_ticket_created", "support_ticket", ticket.id, {"subject": subject}, request)
+    db.commit()
+    return {"ok": True, "ticket": _ticket_summary(db, ticket)}
+
+
+@router.get("/support/tickets/{ticket_id}")
+def get_support_ticket(ticket_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ticket = db.get(SupportTicket, ticket_id)
+    if not ticket or (not user.is_admin and ticket.user_id != user.id):
+        raise HTTPException(404, "Tiket tidak ditemukan.")
+    include_internal = user.is_admin
+    messages_query = db.query(SupportMessage).filter_by(ticket_id=ticket.id)
+    if not include_internal:
+        messages_query = messages_query.filter_by(is_internal=False)
+    messages = messages_query.order_by(SupportMessage.created_at.asc(), SupportMessage.id.asc()).all()
+    summary = _ticket_summary(db, ticket, include_internal=include_internal)
+    summary["messages"] = []
+    for item in messages:
+        sender = db.get(User, item.sender_id) if item.sender_id else None
+        summary["messages"].append({
+            "id": item.id,
+            "sender_id": item.sender_id,
+            "sender": sender.username if sender else "User dihapus",
+            "message": item.message,
+            "internal": item.is_internal,
+            "created_at": _iso(item.created_at),
+        })
+    return summary
+
+
+@router.post("/support/tickets/{ticket_id}/messages")
+def reply_support_ticket(ticket_id: int, inp: SupportMessageIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ticket = db.get(SupportTicket, ticket_id)
+    if not ticket or (not user.is_admin and ticket.user_id != user.id):
+        raise HTTPException(404, "Tiket tidak ditemukan.")
+    message = inp.message.strip()
+    if not message:
+        raise HTTPException(400, "Pesan tidak boleh kosong.")
+    if inp.internal and not user.is_admin:
+        raise HTTPException(403, "Catatan internal hanya untuk admin.")
+    db.add(SupportMessage(
+        ticket_id=ticket.id,
+        sender_id=user.id,
+        message=message,
+        is_internal=bool(inp.internal and user.is_admin),
+    ))
+    ticket.updated_at = utcnow()
+    if not user.is_admin and ticket.status in ("resolved", "closed"):
+        ticket.status = "open"
+    _write_audit(
+        db, user, "support_ticket_message", "support_ticket", ticket.id,
+        {"internal": bool(inp.internal and user.is_admin)}, request,
+    )
     db.commit()
     return {"ok": True}
 
@@ -946,6 +1092,103 @@ def _require_admin(user: User):
         raise HTTPException(403, "Hanya admin yang bisa akses ini")
 
 
+@router.get("/admin/support/tickets")
+def admin_list_support_tickets(
+    status_filter: Optional[Literal["open", "in_progress", "resolved", "closed"]] = None,
+    search: str = "",
+    page: int = 1,
+    per_page: int = 20,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    page = max(1, page)
+    per_page = max(1, min(per_page, 100))
+    query = db.query(SupportTicket).outerjoin(User, SupportTicket.user_id == User.id)
+    if status_filter:
+        query = query.filter(SupportTicket.status == status_filter)
+    term = search.strip()[:100]
+    if term:
+        like = f"%{term}%"
+        query = query.filter(or_(SupportTicket.subject.ilike(like), User.username.ilike(like)))
+    total = query.count()
+    tickets = query.order_by(SupportTicket.updated_at.desc(), SupportTicket.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    return {
+        "items": [_ticket_summary(db, ticket, include_internal=True) for ticket in tickets],
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": (total + per_page - 1) // per_page,
+    }
+
+
+@router.patch("/admin/support/tickets/{ticket_id}")
+def admin_update_support_ticket(
+    ticket_id: int,
+    inp: SupportTicketPatch,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    ticket = db.get(SupportTicket, ticket_id)
+    if not ticket:
+        raise HTTPException(404, "Tiket tidak ditemukan.")
+    changed = {}
+    if inp.status is not None:
+        ticket.status = inp.status
+        changed["status"] = inp.status
+    if inp.priority is not None:
+        ticket.priority = inp.priority
+        changed["priority"] = inp.priority
+    ticket.updated_at = utcnow()
+    _write_audit(db, user, "support_ticket_updated", "support_ticket", ticket.id, changed)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/admin/audit-logs")
+def admin_list_audit_logs(
+    page: int = 1,
+    per_page: int = 50,
+    action: str = "",
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(user)
+    page = max(1, page)
+    per_page = max(1, min(per_page, 100))
+    query = db.query(AuditLog)
+    if action.strip():
+        query = query.filter(AuditLog.action == action.strip()[:64])
+    total = query.count()
+    rows = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    items = []
+    for row in rows:
+        actor = db.get(User, row.actor_id) if row.actor_id else None
+        try:
+            details = json.loads(row.details_json or "{}")
+        except (ValueError, TypeError):
+            details = {}
+        items.append({
+            "id": row.id,
+            "actor_id": row.actor_id,
+            "actor": actor.username if actor else "User dihapus",
+            "action": row.action,
+            "target_type": row.target_type,
+            "target_id": row.target_id,
+            "ip_address": row.ip_address,
+            "details": details,
+            "created_at": _iso(row.created_at),
+        })
+    return {
+        "items": items,
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": (total + per_page - 1) // per_page,
+    }
+
+
 @router.get("/admin/monitoring/overview")
 def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Operational snapshot from live DB rows and this process's runtime heartbeats."""
@@ -1159,6 +1402,11 @@ def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Sessio
         )
         db.add(lic)
         created.append(k)
+    _write_audit(db, user, "license_keys_generated", "license", None, {
+        "count": len(created), "days": inp.days, "max_accounts": inp.max_accounts,
+        "max_queries": inp.max_queries, "allow_bypass": inp.allow_bypass,
+        "allow_dashboard": inp.allow_dashboard,
+    })
     db.commit()
     return [{"key": k} for k in created]
 
@@ -1225,6 +1473,9 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
         for q in db.query(Query).filter_by(status="active", query_type="bypass").all():
             if _q_acc_ids(q) & owned:
                 q.status = "stopped"
+    _write_audit(db, user, "user_updated", "user", uid, {
+        "fields": [key for key, value in _dump(inp).items() if value is not None]
+    })
     db.commit()
     return {"ok": True}
 
@@ -1273,8 +1524,13 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
         db.delete(a)
+    # Preserve support and audit history while anonymizing deleted-user references.
+    db.query(SupportTicket).filter_by(user_id=uid).update({SupportTicket.user_id: None}, synchronize_session=False)
+    db.query(SupportMessage).filter_by(sender_id=uid).update({SupportMessage.sender_id: None}, synchronize_session=False)
+    db.query(AuditLog).filter_by(actor_id=uid).update({AuditLog.actor_id: None}, synchronize_session=False)
     # hapus UserBroadcast milik user ini
     db.query(UserBroadcast).filter_by(user_id=uid).delete(synchronize_session=False)
+    _write_audit(db, user, "user_deleted", "user", uid, {"username": target.username})
     # lepas referensi user di tabel licenses (used_by FK)
     db.query(License).filter_by(used_by=uid).update({"used_by": None, "used_at": None})
     # hapus lisensi
@@ -1309,6 +1565,7 @@ def admin_stop_all(user: User = Depends(current_user), db: Session = Depends(get
     """Stop paksa semua query dari semua user (global)."""
     _require_admin(user)
     n = db.query(Query).filter_by(status="active").update({"status": "stopped"})
+    _write_audit(db, user, "queries_stopped_globally", "query", None, {"count": n})
     db.commit()
     return {"ok": True, "stopped": n}
 
@@ -1329,6 +1586,7 @@ def admin_suspend_user(uid: int, user: User = Depends(current_user), db: Session
         for q in db.query(Query).filter_by(status="active").all():
             if _q_acc_ids(q) & owned:
                 q.status = "stopped"
+    _write_audit(db, user, "user_suspension_toggled", "user", uid, {"is_suspended": target.is_suspended})
     db.commit()
     return {"ok": True, "is_suspended": target.is_suspended}
 
@@ -1343,6 +1601,7 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
     if lic.used_by:
         db.query(UserLicense).filter_by(user_id=lic.used_by).delete()
         db.flush()
+    _write_audit(db, user, "license_key_revoked", "license", kid, {"used_by": lic.used_by})
     db.delete(lic)
     db.commit()
     return {"ok": True}
@@ -1375,7 +1634,10 @@ def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depend
 def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
     # Simpan sebagai entri baru agar riwayat broadcast tetap tersedia.
-    db.add(Broadcast(message=inp.message, type=inp.type))
+    row = Broadcast(message=inp.message, type=inp.type)
+    db.add(row)
+    db.flush()
+    _write_audit(db, user, "broadcast_created", "broadcast", row.id, {"type": inp.type})
     db.commit()
     return {"ok": True}
 
@@ -1387,6 +1649,7 @@ def admin_del_broadcast(user: User = Depends(current_user), db: Session = Depend
     if latest and latest.message:
         # Tombstone kosong menonaktifkan broadcast tanpa menghapus riwayat.
         latest.message = ""
+        _write_audit(db, user, "broadcast_cleared", "broadcast", latest.id, {})
         db.commit()
     return {"ok": True}
 
@@ -1417,6 +1680,8 @@ def ban_ip(data: dict, user: User = Depends(current_user), db: Session = Depends
         raise HTTPException(400, "IP sudah di-blacklist")
     row = IPBlacklist(ip=ip, reason=reason)
     db.add(row)
+    db.flush()
+    _write_audit(db, user, "ip_blacklisted", "ip", row.id, {"ip": ip, "reason": reason})
     db.commit()
     _blacklist_cache.add(ip)
     return {"ok": True, "ip": ip}
@@ -1429,6 +1694,7 @@ def unban_ip(ip_id: int, user: User = Depends(current_user), db: Session = Depen
     if not row:
         raise HTTPException(404, "IP tidak ditemukan")
     _blacklist_cache.discard(row.ip)
+    _write_audit(db, user, "ip_unblacklisted", "ip", row.id, {"ip": row.ip})
     db.delete(row)
     db.commit()
     return {"ok": True}
