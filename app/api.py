@@ -933,6 +933,8 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
             "days": k.days,
             "max_accounts": k.max_accounts,
             "max_queries": k.max_queries,
+            "allow_bypass": bool(k.allow_bypass),
+            "allow_dashboard": bool(k.allow_dashboard),
             "note": k.note,
             "used_by": used_name,
             "used_at": _iso(k.used_at),
