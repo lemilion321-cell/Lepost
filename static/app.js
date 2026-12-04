@@ -604,6 +604,7 @@ async function loadAdminUsers() {
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-licenses" data-id="${u.id}" data-name="${esc(u.username)}">Lisensi</button>
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
@@ -715,6 +716,35 @@ async function viewUserLogs(id, name) {
         }).join('')}</ul>`;
     openDialog('dlg-user-logs', document.activeElement);
   } catch(e) { toast(e.message, true); }
+}
+
+async function viewUserLicenses(id, name) {
+  try {
+    const rows = await api(`/admin/users/${id}/licenses`);
+    let overlay = document.getElementById('dlg-user-licenses');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'dlg-user-licenses';
+      overlay.className = 'overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.innerHTML = `<div class="dialog" style="max-width:600px;width:95%">
+        <h2 class="dlg-title" id="user-licenses-title"></h2>
+        <div id="user-licenses-body" style="max-height:55vh;overflow-y:auto;margin:12px 0"></div>
+        <div class="dlg-actions"><button type="button" class="btn btn-ghost" id="user-licenses-close">Tutup</button></div>
+      </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('#user-licenses-close').addEventListener('click', () => closeDialog('dlg-user-licenses'));
+      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-licenses'); });
+    }
+    overlay.querySelector('#user-licenses-title').textContent = `Riwayat Lisensi: ${name}`;
+    overlay.querySelector('#user-licenses-body').innerHTML = rows.length ? rows.map(row => `
+      <div class="acc-row col">
+        <p class="key-code">${esc(row.key)}</p>
+        <p class="acc-meta">${row.days} hari · Ditukar ${esc(fmtDate(row.used_at))}${row.note ? ' · ' + esc(row.note) : ''}</p>
+      </div>`).join('') : '<p class="hint">Belum ada riwayat penukaran yang tersimpan.</p>';
+    openDialog('dlg-user-licenses', document.activeElement);
+  } catch (e) { toast(e.message, true); }
 }
 
 async function delUser(id, name) {
@@ -2131,6 +2161,7 @@ document.addEventListener('click', e => {
     case 'save-user':        return saveUser(id, el);
     case 'del-user':         return delUser(id, el.dataset.name);
     case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
+    case 'view-user-licenses': return viewUserLicenses(id, el.dataset.name);
     case 'toggle-user-edit': return toggleUserEdit(id);
     case 'suspend-user':     return suspendUser(id, el);
     case 'stop-queries':     return stopUserQueries(id);
