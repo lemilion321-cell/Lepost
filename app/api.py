@@ -262,6 +262,15 @@ def _require_active_license(db: Session, user: User):
         raise HTTPException(403, "Masa aktif lisensi kamu sudah habis. Perpanjang dulu.")
 
 
+def _require_dashboard_access(db: Session, user: User):
+    """Enforce dashboard-stat entitlement at the API boundary, not only in the UI."""
+    if user.is_admin:
+        return
+    ul = _get_ul(db, user.id)
+    if ul is None or not ul.allow_dashboard:
+        raise HTTPException(403, "Fitur statistik belum aktif pada lisensi kamu.")
+
+
 def _user_out(u: User, db: Session) -> dict:
     ul = _get_ul(db, u.id)
     sec = _seconds_left(ul)
@@ -554,6 +563,7 @@ def redeem(inp: RedeemIn, user: User = Depends(current_user), db: Session = Depe
 # ─────────────────────────── stats & logs ───────────────────────────
 @router.get("/stats")
 def get_stats(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_dashboard_access(db, user)
     qs = _visible_queries(db, user)
     ids = [q.id for q in qs]
     total = failed = posts_24h = 0
@@ -587,6 +597,7 @@ def get_stats(user: User = Depends(current_user), db: Session = Depends(get_db))
 
 @router.get("/stats/activity")
 def get_activity(days: int = 7, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_dashboard_access(db, user)
     days = max(1, min(days, 30))
     ids = [q.id for q in _visible_queries(db, user)]
     today = utcnow().date()
@@ -789,10 +800,12 @@ def add_query(data: QueryIn, user: User = Depends(current_user), db: Session = D
             raise HTTPException(400, "Auto post harus tepat 1 akun")
         if not data.content.strip():
             raise HTTPException(400, "Pesan teks wajib diisi")
-    # cek lisensi aktif & limit channel (admin bebas)
+    # cek lisensi aktif & hak fitur di sisi server (admin bebas)
     _require_active_license(db, user)
     if not user.is_admin:
         ul = _get_ul(db, user.id)
+        if data.query_type == "bypass" and (ul is None or not ul.allow_bypass):
+            raise HTTPException(403, "Fitur Bypass belum aktif pada lisensi kamu.")
         if ul and ul.max_queries > 0:
             # Hitung total query milik user (lewat akun yang dimiliki)
             acc_ids = _owned_ids(db, user)
@@ -1028,6 +1041,12 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
             ul.allow_bypass = inp.allow_bypass
         if inp.allow_dashboard is not None:
             ul.allow_dashboard = inp.allow_dashboard
+    # Removing Bypass entitlement must also stop existing Bypass workers.
+    if inp.allow_bypass is False:
+        owned = _owned_ids(db, target)
+        for q in db.query(Query).filter_by(status="active", query_type="bypass").all():
+            if _q_acc_ids(q) & owned:
+                q.status = "stopped"
     db.commit()
     return {"ok": True}
 
@@ -1451,9 +1470,8 @@ def admin_user_logs(uid: int, limit: int = 100, user: User = Depends(current_use
                 owned_qids.add(q.id)
         except Exception:
             pass
-        # Auto post: channel_id dipakai akun milik user
-        if q.channel_id and owned_acc_ids:
-            owned_qids.add(q.id)
+        # Auto Post and Bypass both persist their owning account IDs in bypass_data.
+        # Do not infer ownership from channel_id: channels are shared across customers.
     if not owned_qids:
         return []
     logs = db.query(Log).filter(Log.query_id.in_(owned_qids))\
