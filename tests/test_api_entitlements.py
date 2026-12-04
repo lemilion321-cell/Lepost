@@ -9,6 +9,8 @@ os.environ["TOKEN_ENC_SECRET"] = "lepost-tests-only-token-secret"
 
 from fastapi import HTTPException
 
+from app.auth import _ensure_not_suspended
+
 from app.api import (
     QueryIn,
     TargetIn,
@@ -123,6 +125,17 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
                         endpoint(user=user, db=self.db)
                 self.assertEqual(raised.exception.status_code, 403)
 
+
+
+    def test_suspended_users_can_read_me_but_cannot_use_other_apis(self):
+        user = self.make_user("suspended")
+        user.is_suspended = True
+        self.db.commit()
+
+        _ensure_not_suspended(user, "/api/me")
+        with self.assertRaises(HTTPException) as raised:
+            _ensure_not_suspended(user, "/api/accounts")
+        self.assertEqual(raised.exception.status_code, 403)
 
     def test_admin_cannot_create_perpetual_license_by_toggling_flags(self):
         user = self.make_user("unlicensed")
