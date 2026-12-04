@@ -3,6 +3,7 @@ import json
 import logging
 import random
 import time
+import threading
 from datetime import datetime, timedelta
 
 import aiohttp
@@ -30,19 +31,22 @@ log = logging.getLogger("autopost.worker")
 
 # Process-local heartbeat for admin monitoring; reset naturally on process restart.
 _worker_runtime: dict = {}
+_worker_runtime_lock = threading.Lock()
 
 def _mark_worker(q_id: int, status: str = "running", error: str = None):
     now = utcnow().isoformat() + "Z"
-    state = _worker_runtime.setdefault(q_id, {"started_at": now})
-    state["heartbeat_at"] = now
-    state["status"] = status
-    if error:
-        state["last_error"] = str(error)[:500]
-    elif status == "running":
-        state.pop("last_error", None)
+    with _worker_runtime_lock:
+        state = _worker_runtime.setdefault(q_id, {"started_at": now})
+        state["heartbeat_at"] = now
+        state["status"] = status
+        if error:
+            state["last_error"] = str(error)[:500]
+        elif status == "running":
+            state.pop("last_error", None)
 
 def _forget_worker(q_id: int):
-    _worker_runtime.pop(q_id, None)
+    with _worker_runtime_lock:
+        _worker_runtime.pop(q_id, None)
 
 MIN_DELAY_SEC = 5.0
 
