@@ -283,12 +283,14 @@ const lim = n => (n ? String(n) : '∞');
 function renderMe() {
   const m = state.me; if (!m) return;
   const b = $('hdr-lic');
-  if (m.is_admin) {
-    if (b) b.hidden = true;
+  if (m.is_admin || m.is_staff) {
     const navAdmin = $('nav-admin');
     if (navAdmin) navAdmin.hidden = false;
     const navAdminDiv = $('nav-admin-divider');
     if (navAdminDiv) navAdminDiv.hidden = false;
+  }
+  if (m.is_admin) {
+    if (b) b.hidden = true;
     return;
   }
   if (!b) return;
@@ -384,7 +386,18 @@ let _adminUserPage = 1, _adminUserPages = 1;
 let _adminKeyPage = 1, _adminKeyPages = 1;
 function setAdminTab(tab) {
   const allowed = ['keys', 'users', 'stats', 'analytics', 'monitoring', 'support', 'security', 'broadcast', 'blacklist'];
-  if (!allowed.includes(tab)) tab = 'keys';
+  const permissions = state.me?.admin_permissions || [];
+  const isOwner = state.me?.admin_role === 'owner';
+  const available = allowed.filter(name => {
+    const button = document.querySelector(`[data-atab="${name}"]`);
+    const required = button?.dataset.permission;
+    return !required || isOwner || permissions.includes(required);
+  });
+  document.querySelectorAll('[data-atab]').forEach(button => {
+    const required = button.dataset.permission;
+    button.hidden = !!required && !isOwner && !permissions.includes(required);
+  });
+  if (!available.includes(tab)) tab = available[0] || 'keys';
   _activeAdminTab = tab;
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
@@ -603,9 +616,11 @@ async function saveAdminSupportTicket(id) {
 async function loadAdminSecurity() {
   const auditBox = $('security-audit-list');
   const loginBox = $('security-login-list');
+  const staffBox = $('staff-management');
   if (!auditBox || !loginBox) return;
   auditBox.innerHTML = '<p class="hint">Memuat audit log...</p>';
   loginBox.innerHTML = '<p class="hint">Memuat riwayat login...</p>';
+  if (staffBox) staffBox.hidden = state.me?.admin_role !== 'owner';
   try {
     const [all, logins] = await Promise.all([
       api('/admin/audit-logs?page=1&per_page=50'),
@@ -620,71 +635,57 @@ async function loadAdminSecurity() {
       </div>`).join('') : '<p class="hint">Belum ada catatan.</p>';
     auditBox.innerHTML = render(all.items || []);
     loginBox.innerHTML = render(logins.items || []);
+    if (state.me?.admin_role === 'owner') await loadAdminStaff();
   } catch (e) {
     auditBox.innerHTML = errorBlock('Security log gagal dimuat', e.message);
     loginBox.innerHTML = '<p class="hint">Data login tidak tersedia.</p>';
   }
 }
 
-async function loadAdminAnalytics() {
-  const box = $('admin-analytics-box');
-  if (!box) return;
-  box.innerHTML = '<p class="hint">Memuat analytics...</p>';
+async function loadAdminStaff() {
+  const box = $('staff-list');
+  if (!box || state.me?.admin_role !== 'owner') return;
   try {
-    const r = await api('/admin/analytics/overview');
-    const c = r.customers || {}, l = r.licenses || {}, o = r.operations || {};
-    const cards = [
-      ['Pelanggan aktif', c.active ?? '—'],
-      ['Lisensi expired', c.expired ?? '—'],
-      ['Pelanggan suspend', c.suspended ?? '—'],
-      ['Tanpa lisensi', c.without_license ?? '—'],
-      ['Lisensi segera habis · 7 hari', c.expiring_7d ?? '—'],
-      ['Key tersedia', l.keys_available ?? '—'],
-      ['Key digunakan', l.keys_used ?? '—'],
-      ['Key redeem · 30 hari', l.keys_redeemed_30d ?? '—'],
-      ['Post sukses · 7 hari', o.posts_success_7d ?? '—'],
-      ['Post error · 7 hari', o.posts_error_7d ?? '—'],
-      ['Success rate · 7 hari', o.success_rate_7d == null ? 'Belum ada data' : `${o.success_rate_7d}%`],
-    ];
-    const days = Array.isArray(o.daily_activity_30d) ? o.daily_activity_30d : [];
-    const max = Math.max(1, ...days.map(day => Number(day.success || 0) + Number(day.error || 0)));
-    const activity = days.map(day => {
-      const success = Math.max(0, Number(day.success || 0));
-      const error = Math.max(0, Number(day.error || 0));
-      const successWidth = Math.min(100, success / max * 100);
-      const errorWidth = Math.min(100 - successWidth, error / max * 100);
-      return `<div class="analytics-day">
-        <span class="analytics-date">${esc(day.date)}</span>
-        <div class="analytics-bar" aria-label="${success} sukses, ${error} error">
-          <span class="analytics-success" style="width:${successWidth}%"></span>
-          <span class="analytics-error" style="width:${errorWidth}%"></span>
-        </div>
-        <span class="analytics-count">${success} / ${error}</span>
-      </div>`;
-    }).join('');
-    const revenue = r.revenue?.amount == null ? 'Belum tersedia' : String(r.revenue.amount);
-    const retention = r.retention?.rate == null ? 'Belum tersedia' : `${r.retention.rate}%`;
-    box.innerHTML = `
-      <div class="admin-stat-grid">
-        ${cards.map(([label, value]) => `<div class="admin-stat"><p class="admin-stat-n">${esc(String(value))}</p><p class="admin-stat-l">${esc(label)}</p></div>`).join('')}
-      </div>
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Pendapatan terverifikasi</p><span class="badge badge-adm">${esc(revenue)}</span></div>
-        <p class="hint">${esc(r.revenue?.reason || 'Belum ada sumber transaksi yang terverifikasi.')}</p>
-      </div>
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Retensi pelanggan</p><span class="badge badge-adm">${esc(retention)}</span></div>
-        <p class="hint">${esc(r.retention?.reason || 'Belum tersedia.')}</p>
-      </div>
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Aktivitas posting · 30 hari</p><span class="badge badge-adm">Retensi log ${esc(String(o.log_retention_days ?? '—'))} hari</span></div>
-        <p class="hint">Setiap bar menunjukkan sukses / error. Angka hanya menghitung log yang masih tersimpan.</p>
-        <div class="analytics-list">${activity || '<p class="hint">Belum ada aktivitas dalam periode ini.</p>'}</div>
-      </div>`;
+    const result = await api('/admin/staff');
+    const items = result.items || [];
+    box.innerHTML = items.length ? items.map(item => `
+      <div class="acc-row row-top">
+        <div><p class="acc-name">${esc(item.username)} <span class="muted">#${esc(String(item.user_id))}</span></p><p class="acc-meta">${esc(item.role)} · ${esc(fmtDate(item.created_at))}</p></div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="removeAdminStaff(${Number(item.user_id)})">Hapus role</button>
+      </div>`).join('') : '<p class="hint">Belum ada staff tambahan.</p>';
   } catch (e) {
-    box.innerHTML = errorBlock('Analytics gagal dimuat', e.message);
+    box.innerHTML = errorBlock('Data staff gagal dimuat', e.message);
   }
 }
+
+async function assignAdminStaff() {
+  const userId = Number($('staff-user-id')?.value);
+  const role = $('staff-role')?.value;
+  if (!Number.isInteger(userId) || userId <= 0) {
+    toast('Masukkan User ID yang valid.', true);
+    return;
+  }
+  try {
+    await api('/admin/staff', { method: 'POST', body: JSON.stringify({ user_id: userId, role }) });
+    toast('Role staff disimpan.');
+    $('staff-user-id').value = '';
+    await loadAdminStaff();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function removeAdminStaff(userId) {
+  if (!confirm(`Hapus akses staff dari user #${userId}?`)) return;
+  try {
+    await api(`/admin/staff/${userId}`, { method: 'DELETE' });
+    toast('Akses staff dihapus.');
+    await loadAdminStaff();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 
 async function loadAdminStats() {
   const box = $('admin-stats-box');
@@ -2726,6 +2727,7 @@ async function boot() {
   showTab(currentRoute());
   try { state.me = await api('/me'); } catch { return; }
   renderMe();
+  if (currentRoute() === 'admin') setAdminTab(_activeAdminTab);
   if (!state.me.is_admin) {
     // Blokir semua kalau suspended
     if (state.me.is_suspended) {

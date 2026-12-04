@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, get_db, utcnow, Base, engine, SessionLocal
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -397,6 +397,11 @@ class KeyIn(BaseModel):
     note: str = Field(default="", max_length=64)
 
 
+class StaffCreateIn(BaseModel):
+    user_id: int
+    role: Literal["admin", "support", "analyst"]
+
+
 class BulkUserAction(BaseModel):
     ids: list[int]
     action: Literal["suspend", "activate", "stop_queries"]
@@ -575,16 +580,25 @@ def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(401, "Username / password salah")
     if u.is_suspended:
         raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
-    if u.is_admin:
-        _write_audit(db, u, "admin_login", "user", u.id, {}, request)
+    staff_assignment = db.query(AdminStaff).filter_by(user_id=u.id).first()
+    if u.is_admin or staff_assignment:
+        _write_audit(db, u, "admin_login", "user", u.id, {
+            "role": "owner" if u.is_admin else staff_assignment.role
+        }, request)
         db.commit()
     return {"token": make_token(u)}
 
 
 @router.get("/me")
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Profil user saat ini termasuk sisa masa aktif dan limit."""
-    return _user_out(user, db)
+    """Profil user saat ini termasuk sisa masa aktif, limit, dan staff permissions."""
+    result = _user_out(user, db)
+    role = _staff_role(db, user)
+    result["admin_role"] = role or "customer"
+    result["admin_permissions"] = sorted(STAFF_ROLE_PERMISSIONS.get(role or "", set()))
+    result["is_staff"] = bool(role and role != "owner")
+    result["can_access_admin"] = bool(user.is_admin or role is not None)
+    return result
 
 
 @router.post("/redeem")
@@ -643,7 +657,7 @@ def _ticket_summary(db: Session, ticket: SupportTicket, include_internal: bool =
 
 @router.get("/support/tickets")
 def list_support_tickets(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if user.is_admin:
+    if user.is_admin or _staff_has_permission(db, user, "support.manage"):
         raise HTTPException(403, "Gunakan panel support admin.")
     tickets = (
         db.query(SupportTicket)
@@ -657,7 +671,7 @@ def list_support_tickets(user: User = Depends(current_user), db: Session = Depen
 
 @router.post("/support/tickets")
 def create_support_ticket(inp: SupportTicketIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if user.is_admin:
+    if user.is_admin or _staff_has_permission(db, user, "support.manage"):
         raise HTTPException(403, "Admin tidak dapat membuat tiket pelanggan.")
     subject = inp.subject.strip()
     message = inp.message.strip()
@@ -675,9 +689,10 @@ def create_support_ticket(inp: SupportTicketIn, request: Request, user: User = D
 @router.get("/support/tickets/{ticket_id}")
 def get_support_ticket(ticket_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     ticket = db.get(SupportTicket, ticket_id)
-    if not ticket or (not user.is_admin and ticket.user_id != user.id):
+    can_manage_support = user.is_admin or _staff_has_permission(db, user, "support.manage")
+    if not ticket or (not can_manage_support and ticket.user_id != user.id):
         raise HTTPException(404, "Tiket tidak ditemukan.")
-    include_internal = user.is_admin
+    include_internal = can_manage_support
     messages_query = db.query(SupportMessage).filter_by(ticket_id=ticket.id)
     if not include_internal:
         messages_query = messages_query.filter_by(is_internal=False)
@@ -700,25 +715,26 @@ def get_support_ticket(ticket_id: int, user: User = Depends(current_user), db: S
 @router.post("/support/tickets/{ticket_id}/messages")
 def reply_support_ticket(ticket_id: int, inp: SupportMessageIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     ticket = db.get(SupportTicket, ticket_id)
-    if not ticket or (not user.is_admin and ticket.user_id != user.id):
+    can_manage_support = user.is_admin or _staff_has_permission(db, user, "support.manage")
+    if not ticket or (not can_manage_support and ticket.user_id != user.id):
         raise HTTPException(404, "Tiket tidak ditemukan.")
     message = inp.message.strip()
     if not message:
         raise HTTPException(400, "Pesan tidak boleh kosong.")
-    if inp.internal and not user.is_admin:
-        raise HTTPException(403, "Catatan internal hanya untuk admin.")
+    if inp.internal and not can_manage_support:
+        raise HTTPException(403, "Catatan internal hanya untuk staff support.")
     db.add(SupportMessage(
         ticket_id=ticket.id,
         sender_id=user.id,
         message=message,
-        is_internal=bool(inp.internal and user.is_admin),
+        is_internal=bool(inp.internal and can_manage_support),
     ))
     ticket.updated_at = utcnow()
-    if not user.is_admin and ticket.status in ("resolved", "closed"):
+    if not can_manage_support and ticket.status in ("resolved", "closed"):
         ticket.status = "open"
     _write_audit(
         db, user, "support_ticket_message", "support_ticket", ticket.id,
-        {"internal": bool(inp.internal and user.is_admin)}, request,
+        {"internal": bool(inp.internal and can_manage_support)}, request,
     )
     db.commit()
     return {"ok": True}
@@ -1095,9 +1111,90 @@ def del_query(qid: int, user: User = Depends(current_user), db: Session = Depend
 
 
 # ─────────────────────────── admin: keys ───────────────────────────
-def _require_admin(user: User):
+STAFF_ROLE_PERMISSIONS = {
+    "owner": {"admin.full", "analytics.view", "monitoring.view", "support.manage", "security.view"},
+    "admin": {"admin.full", "analytics.view", "monitoring.view", "support.manage", "security.view"},
+    "support": {"support.manage"},
+    "analyst": {"analytics.view", "monitoring.view", "security.view"},
+}
+
+
+def _staff_role(db: Session, user: User) -> Optional[str]:
+    if user.is_admin:
+        return "owner"
+    assignment = db.query(AdminStaff).filter_by(user_id=user.id).first()
+    return assignment.role if assignment else None
+
+
+def _staff_has_permission(db: Session, user: User, permission: str) -> bool:
+    if user.is_admin:
+        return True
+    role = _staff_role(db, user)
+    return permission in STAFF_ROLE_PERMISSIONS.get(role or "", set())
+
+
+def _require_admin(user: User, db: Session, permission: Optional[str] = None):
+    if user.is_admin:
+        return
+    role = _staff_role(db, user)
+    if role == "admin":
+        return
+    if permission and permission in STAFF_ROLE_PERMISSIONS.get(role or "", set()):
+        return
+    raise HTTPException(403, "Akses admin tidak diizinkan untuk role ini.")
+
+
+def _require_owner(user: User):
     if not user.is_admin:
-        raise HTTPException(403, "Hanya admin yang bisa akses ini")
+        raise HTTPException(403, "Hanya Super Admin yang dapat mengelola staff.")
+
+
+@router.get("/admin/staff")
+def admin_list_staff(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_owner(user)
+    rows = db.query(AdminStaff).order_by(AdminStaff.created_at.desc()).all()
+    items = []
+    for row in rows:
+        target = db.get(User, row.user_id)
+        if target:
+            items.append({
+                "user_id": target.id,
+                "username": target.username,
+                "role": row.role,
+                "created_at": _iso(row.created_at),
+            })
+    return {"items": items}
+
+
+@router.post("/admin/staff")
+def admin_assign_staff(inp: StaffCreateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_owner(user)
+    target = db.get(User, inp.user_id)
+    if not target or target.is_admin:
+        raise HTTPException(404, "User staff tidak ditemukan.")
+    if target.is_suspended:
+        raise HTTPException(400, "Aktifkan user terlebih dahulu sebelum menjadikannya staff.")
+    assignment = db.query(AdminStaff).filter_by(user_id=target.id).first()
+    if assignment is None:
+        assignment = AdminStaff(user_id=target.id, role=inp.role, created_by=user.id)
+        db.add(assignment)
+    else:
+        assignment.role = inp.role
+    _write_audit(db, user, "staff_role_assigned", "user", target.id, {"role": inp.role})
+    db.commit()
+    return {"ok": True, "user_id": target.id, "role": inp.role}
+
+
+@router.delete("/admin/staff/{uid}")
+def admin_remove_staff(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_owner(user)
+    assignment = db.query(AdminStaff).filter_by(user_id=uid).first()
+    if not assignment:
+        raise HTTPException(404, "Staff tidak ditemukan.")
+    _write_audit(db, user, "staff_role_removed", "user", uid, {"role": assignment.role})
+    db.delete(assignment)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/admin/support/tickets")
@@ -1109,7 +1206,7 @@ def admin_list_support_tickets(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db, 'support.manage')
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     query = db.query(SupportTicket).outerjoin(User, SupportTicket.user_id == User.id)
@@ -1137,7 +1234,7 @@ def admin_update_support_ticket(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db, 'support.manage')
     ticket = db.get(SupportTicket, ticket_id)
     if not ticket:
         raise HTTPException(404, "Tiket tidak ditemukan.")
@@ -1162,7 +1259,7 @@ def admin_list_audit_logs(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db, 'security.view')
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     query = db.query(AuditLog)
@@ -1200,7 +1297,7 @@ def admin_list_audit_logs(
 @router.get("/admin/analytics/overview")
 def admin_analytics_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Business analytics from recorded customer, license, and log rows only."""
-    _require_admin(user)
+    _require_admin(user, db, 'analytics.view')
     now = utcnow()
     since_7d = now - timedelta(days=7)
     since_30d = now - timedelta(days=30)
@@ -1290,7 +1387,7 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
 @router.get("/admin/monitoring/overview")
 def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Operational snapshot from live DB rows and this process's runtime heartbeats."""
-    _require_admin(user)
+    _require_admin(user, db, 'monitoring.view')
     now = utcnow()
     since = now - timedelta(hours=24)
 
@@ -1461,7 +1558,7 @@ def admin_list_keys_paginated(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db)
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     query = db.query(License).outerjoin(User, License.used_by == User.id)
@@ -1508,7 +1605,7 @@ def admin_list_keys_paginated(
 
 @router.get("/admin/keys")
 def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     keys = db.query(License).order_by(License.id.desc()).all()
     result = []
     for k in keys:
@@ -1533,7 +1630,7 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
 
 @router.post("/admin/keys")
 def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     created = []
     for _ in range(inp.count):
         # Bug #4 fix: kalau semua 10 attempt bentrok, raise error — jangan
@@ -1571,7 +1668,7 @@ def admin_bulk_user_action(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db)
     ids = list(dict.fromkeys(int(uid) for uid in inp.ids))
     if not ids or len(ids) > 100:
         raise HTTPException(400, "Pilih 1 sampai 100 user.")
@@ -1609,7 +1706,7 @@ def admin_list_users_paginated(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(user)
+    _require_admin(user, db)
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     now = utcnow()
@@ -1665,14 +1762,14 @@ def admin_list_users_paginated(
 
 @router.get("/admin/users")
 def admin_list_users(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     users = db.query(User).order_by(User.id).all()
     return [_user_out(u, db) for u in users]
 
 
 @router.get("/admin/users/{uid}/licenses")
 def admin_user_license_history(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     if not db.get(User, uid):
         raise HTTPException(404, "User tidak ditemukan")
     rows = db.query(License).filter_by(used_by=uid).order_by(License.used_at.desc(), License.id.desc()).all()
@@ -1687,7 +1784,7 @@ def admin_user_license_history(uid: int, user: User = Depends(current_user), db:
 
 @router.patch("/admin/users/{uid}")
 def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
@@ -1733,7 +1830,7 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
 
 @router.post("/admin/users/{uid}/stop-queries")
 def admin_stop_user_queries(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
@@ -1748,7 +1845,7 @@ def admin_stop_user_queries(uid: int, user: User = Depends(current_user), db: Se
 
 @router.delete("/admin/users/{uid}")
 def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
@@ -1775,6 +1872,8 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
         db.delete(a)
+    # Remove any staff assignment before deleting the account.
+    db.query(AdminStaff).filter_by(user_id=uid).delete(synchronize_session=False)
     # Preserve support and audit history while anonymizing deleted-user references.
     db.query(SupportTicket).filter_by(user_id=uid).update({SupportTicket.user_id: None}, synchronize_session=False)
     db.query(SupportMessage).filter_by(sender_id=uid).update({SupportMessage.sender_id: None}, synchronize_session=False)
@@ -1797,7 +1896,7 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
 @router.post("/admin/users/{uid}/stop")
 def admin_stop_user(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Stop paksa semua query milik user tertentu."""
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
@@ -1814,7 +1913,7 @@ def admin_stop_user(uid: int, user: User = Depends(current_user), db: Session = 
 @router.post("/admin/stop_all")
 def admin_stop_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Stop paksa semua query dari semua user (global)."""
-    _require_admin(user)
+    _require_admin(user, db)
     n = db.query(Query).filter_by(status="active").update({"status": "stopped"})
     _write_audit(db, user, "queries_stopped_globally", "query", None, {"count": n})
     db.commit()
@@ -1825,7 +1924,7 @@ def admin_stop_all(user: User = Depends(current_user), db: Session = Depends(get
 @router.post("/admin/users/{uid}/suspend")
 def admin_suspend_user(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Suspend / unsuspend user."""
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
@@ -1845,7 +1944,7 @@ def admin_suspend_user(uid: int, user: User = Depends(current_user), db: Session
 @router.delete("/admin/keys/{kid}")
 def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Revoke / hapus key lisensi."""
-    _require_admin(user)
+    _require_admin(user, db)
     lic = db.get(License, kid)
     if not lic:
         raise HTTPException(404, "Key tidak ditemukan")
@@ -1860,7 +1959,7 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
 # ─────────────────────────── admin: broadcast ───────────────────────────
 @router.get("/admin/broadcast/history")
 def admin_broadcast_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
     rows = db.query(Broadcast).filter(Broadcast.message != "").order_by(Broadcast.id.desc()).limit(20).all()
     return [{
@@ -1874,7 +1973,7 @@ def admin_broadcast_history(user: User = Depends(current_user), db: Session = De
 
 @router.get("/admin/broadcast")
 def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     bc = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
     if not bc:
         return {}
@@ -1883,7 +1982,7 @@ def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depend
 
 @router.post("/admin/broadcast")
 def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     # Simpan sebagai entri baru agar riwayat broadcast tetap tersedia.
     row = Broadcast(message=inp.message, type=inp.type)
     db.add(row)
@@ -1895,7 +1994,7 @@ def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db
 
 @router.delete("/admin/broadcast")
 def admin_del_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
+    _require_admin(user, db)
     latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
     if latest and latest.message:
         # Tombstone kosong menonaktifkan broadcast tanpa menghapus riwayat.
@@ -2143,7 +2242,7 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
 @router.get("/admin/users/{uid}/logs")
 def admin_user_logs(uid: int, limit: int = 100, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Ambil log terbaru milik user tertentu (via query yang dimilikinya)."""
-    _require_admin(user)
+    _require_admin(user, db)
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")

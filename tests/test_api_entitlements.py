@@ -24,6 +24,9 @@ from app.api import (
     reply_support_ticket,
     admin_list_support_tickets,
     admin_update_support_ticket,
+    AdminStaff,
+    SupportTicket,
+    SupportMessage,
     admin_list_audit_logs,
     admin_list_users_paginated,
     admin_list_keys_paginated,
@@ -40,6 +43,13 @@ from app.api import (
     admin_patch_user,
     admin_monitoring_overview,
     admin_analytics_overview,
+    admin_assign_staff,
+    admin_list_staff,
+    admin_remove_staff,
+    StaffCreateIn,
+    _require_admin,
+    _require_owner,
+    me,
     admin_user_logs,
     get_activity,
     get_stats,
@@ -56,6 +66,7 @@ from app.models import (
     SessionLocal,
     User,
     UserLicense,
+    AdminStaff,
     engine,
     utcnow,
 )
@@ -565,6 +576,84 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(customer_b.is_suspended)
         self.assertEqual(query_a.status, "stopped")
         self.assertEqual(query_b.status, "active")
+
+
+    def test_staff_roles_enforce_separate_permissions_and_owner_only_management(self):
+        owner = self.make_user("role-owner", is_admin=True)
+        support_user = self.make_user("role-support")
+        analyst_user = self.make_user("role-analyst")
+        full_admin_user = self.make_user("role-admin")
+        self.db.commit()
+
+        admin_assign_staff(
+            inp=StaffCreateIn(user_id=support_user.id, role="support"),
+            user=owner,
+            db=self.db,
+        )
+        admin_assign_staff(
+            inp=StaffCreateIn(user_id=analyst_user.id, role="analyst"),
+            user=owner,
+            db=self.db,
+        )
+        admin_assign_staff(
+            inp=StaffCreateIn(user_id=full_admin_user.id, role="admin"),
+            user=owner,
+            db=self.db,
+        )
+
+        _require_admin(support_user, self.db, "support.manage")
+        with self.assertRaises(HTTPException):
+            _require_admin(support_user, self.db, "analytics.view")
+        _require_admin(analyst_user, self.db, "analytics.view")
+        _require_admin(analyst_user, self.db, "security.view")
+        with self.assertRaises(HTTPException):
+            _require_admin(analyst_user, self.db, "support.manage")
+        _require_admin(full_admin_user, self.db)
+        with self.assertRaises(HTTPException):
+            _require_owner(full_admin_user)
+
+        support_profile = me(user=support_user, db=self.db)
+        self.assertEqual(support_profile["admin_role"], "support")
+        self.assertFalse(support_profile["is_admin"])
+        self.assertTrue(support_profile["is_staff"])
+        self.assertTrue(support_profile["can_access_admin"])
+        self.assertIn("support.manage", support_profile["admin_permissions"])
+
+        listed = admin_list_staff(user=owner, db=self.db)
+        self.assertEqual(len(listed["items"]), 3)
+        admin_remove_staff(uid=analyst_user.id, user=owner, db=self.db)
+        self.assertIsNone(self.db.query(AdminStaff).filter_by(user_id=analyst_user.id).first())
+
+        with self.assertRaises(HTTPException):
+            admin_list_staff(user=full_admin_user, db=self.db)
+
+
+    def test_support_staff_can_handle_tickets_but_cannot_read_security_audit(self):
+        owner = self.make_user("support-role-owner", is_admin=True)
+        customer = self.make_user("support-role-customer")
+        staff = self.make_user("support-role-agent")
+        self.db.add(AdminStaff(user_id=staff.id, role="support", created_by=owner.id))
+        ticket = SupportTicket(user_id=customer.id, subject="Role test", status="open", priority="normal")
+        self.db.add(ticket)
+        self.db.flush()
+        self.db.add(SupportMessage(ticket_id=ticket.id, sender_id=customer.id, message="Need assistance"))
+        self.db.commit()
+
+        page = admin_list_support_tickets(user=staff, db=self.db)
+        self.assertEqual(page["total"], 1)
+        reply_support_ticket(
+            ticket_id=ticket.id,
+            inp=SupportMessageIn(message="Private staff note", internal=True),
+            request=self.make_request(),
+            user=staff,
+            db=self.db,
+        )
+        staff_view = get_support_ticket(ticket_id=ticket.id, user=staff, db=self.db)
+        customer_view = get_support_ticket(ticket_id=ticket.id, user=customer, db=self.db)
+        self.assertEqual(len(staff_view["messages"]), 2)
+        self.assertEqual(len(customer_view["messages"]), 1)
+        with self.assertRaises(HTTPException):
+            admin_list_audit_logs(user=staff, db=self.db)
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
