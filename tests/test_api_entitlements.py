@@ -23,12 +23,15 @@ from app.api import (
     UserPatch,
     add_query,
     admin_patch_user,
+    admin_monitoring_overview,
     admin_user_logs,
     get_activity,
     get_stats,
     list_accounts,
     validate_account,
 )
+from app.worker import _forget_worker, _mark_scheduler, _mark_worker, _scheduler_runtime, _worker_runtime_lock
+
 from app.models import (
     Account,
     Base,
@@ -276,6 +279,52 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(ip, _blacklist_cache)
         _login_attempts.pop(ip, None)
         _blacklist_cache.discard(ip)
+
+
+    def test_admin_monitoring_uses_live_database_and_runtime_heartbeats(self):
+        customer = self.make_user("monitor-customer")
+        admin = self.make_user("monitor-admin", is_admin=True)
+        account = self.make_account(customer)
+        query = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account.id}, "content": "monitor"}}]',
+            channel_id="123456789012345",
+            status="active",
+        )
+        self.db.add(query)
+        self.db.flush()
+        self.db.add(Log(query_id=query.id, level="SUCCESS", message="monitor success"))
+        self.db.commit()
+
+        _mark_worker(query.id, "running", clear_error=True)
+        _mark_scheduler("running", clear_error=True)
+        result = admin_monitoring_overview(user=admin, db=self.db)
+
+        self.assertEqual(result["database"]["customers"], 1)
+        self.assertEqual(result["database"]["accounts"], 1)
+        self.assertEqual(result["database"]["queries_active"], 1)
+        self.assertEqual(result["database"]["posts_success_24h"], 1)
+        self.assertEqual(result["workers"]["running"], 1)
+        self.assertEqual(result["scheduler"]["status"], "running")
+
+        _mark_worker(query.id, "error", "test worker error")
+        _mark_worker(query.id, "running")
+        error_result = admin_monitoring_overview(user=admin, db=self.db)
+        self.assertEqual(error_result["workers"]["errors"], 1)
+        self.assertEqual(error_result["workers"]["items"][0]["status"], "error")
+
+        _mark_worker(query.id, "running", clear_error=True)
+        recovered = admin_monitoring_overview(user=admin, db=self.db)
+        self.assertEqual(recovered["workers"]["running"], 1)
+        self.assertEqual(recovered["workers"]["errors"], 0)
+
+        with self.assertRaises(HTTPException) as raised:
+            admin_monitoring_overview(user=customer, db=self.db)
+        self.assertEqual(raised.exception.status_code, 403)
+
+        _forget_worker(query.id)
+        with _worker_runtime_lock:
+            _scheduler_runtime.clear()
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")

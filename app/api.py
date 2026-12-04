@@ -10,7 +10,7 @@ import ipaddress
 import logging
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Request, APIRouter, Depends, HTTPException
@@ -944,6 +944,170 @@ def del_query(qid: int, user: User = Depends(current_user), db: Session = Depend
 def _require_admin(user: User):
     if not user.is_admin:
         raise HTTPException(403, "Hanya admin yang bisa akses ini")
+
+
+@router.get("/admin/monitoring/overview")
+def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Operational snapshot from live DB rows and this process's runtime heartbeats."""
+    _require_admin(user)
+    now = utcnow()
+    since = now - timedelta(hours=24)
+
+    total_users = db.query(User).filter(User.is_admin == False).count()
+    suspended_users = db.query(User).filter(User.is_admin == False, User.is_suspended == True).count()
+    total_accounts = db.query(Account).count()
+    active_queries = db.query(Query).filter(Query.status == "active").all()
+    stopped_queries = db.query(Query).filter(Query.status != "active").count()
+    total_queries = db.query(Query).count()
+    success_24h = db.query(Log).filter(Log.level == "SUCCESS", Log.created_at >= since).count()
+    error_24h = db.query(Log).filter(Log.level == "ERROR", Log.created_at >= since).count()
+
+    from app.worker import _worker_runtime, _worker_runtime_lock, _scheduler_runtime
+    with _worker_runtime_lock:
+        runtime_snapshot = {qid: dict(state) for qid, state in _worker_runtime.items()}
+        scheduler_state = dict(_scheduler_runtime)
+
+    def heartbeat_age(state):
+        heartbeat = state.get("heartbeat_at")
+        if not heartbeat:
+            return None
+        try:
+            stamp = datetime.fromisoformat(heartbeat.replace("Z", "+00:00"))
+            if stamp.tzinfo is not None:
+                stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
+            return max(0, int((now - stamp).total_seconds()))
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    workers = []
+    running_workers = 0
+    not_confirmed_workers = 0
+    worker_errors = 0
+    for q in active_queries:
+        state = runtime_snapshot.get(q.id) or {}
+        age = heartbeat_age(state)
+        fresh = age is not None and age <= 180
+        if fresh and state.get("last_error"):
+            worker_status = "error"
+            worker_errors += 1
+            not_confirmed_workers += 1
+        elif fresh and state.get("status") == "running":
+            worker_status = "running"
+            running_workers += 1
+        else:
+            worker_status = "waiting" if not state else "stale"
+            not_confirmed_workers += 1
+        workers.append({
+            "query_id": q.id,
+            "query_type": q.query_type,
+            "channel_name": q.channel_name or q.channel_id,
+            "status": worker_status,
+            "heartbeat_age_seconds": age,
+            "last_error": state.get("last_error"),
+        })
+
+    scheduler_age = heartbeat_age(scheduler_state)
+    scheduler_fresh = scheduler_age is not None and scheduler_age <= 30
+    if scheduler_fresh and scheduler_state.get("last_error"):
+        scheduler_status = "error"
+    elif scheduler_fresh and scheduler_state.get("status") == "running":
+        scheduler_status = "running"
+    else:
+        scheduler_status = "stale" if scheduler_state else "waiting"
+
+    host = {
+        "load_average": None,
+        "memory_total_mb": None,
+        "memory_available_mb": None,
+        "memory_used_percent": None,
+        "memory_scope": None,
+        "memory_source": None,
+    }
+    try:
+        host["load_average"] = [round(float(v), 2) for v in os.getloadavg()]
+    except (AttributeError, OSError, TypeError, ValueError, NotImplementedError):
+        pass
+
+    # Prefer cgroup memory limits so Railway/container metrics do not accidentally
+    # display the physical host's RAM as if it belonged to this application.
+    cgroup_paths = (
+        ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.max", "cgroup-v2"),
+        ("/sys/fs/cgroup/memory/memory.usage_in_bytes",
+         "/sys/fs/cgroup/memory/memory.limit_in_bytes", "cgroup-v1"),
+    )
+    for usage_path, limit_path, source in cgroup_paths:
+        try:
+            with open(usage_path, "r", encoding="ascii") as usage_file:
+                used_bytes = int(usage_file.read().strip())
+            with open(limit_path, "r", encoding="ascii") as limit_file:
+                limit_raw = limit_file.read().strip()
+            if limit_raw == "max":
+                continue
+            limit_bytes = int(limit_raw)
+            if limit_bytes <= 0 or limit_bytes >= (1 << 60) or used_bytes < 0 or used_bytes > limit_bytes:
+                continue
+            host["memory_total_mb"] = round(limit_bytes / (1024 * 1024), 1)
+            host["memory_available_mb"] = round((limit_bytes - used_bytes) / (1024 * 1024), 1)
+            host["memory_used_percent"] = round(used_bytes / limit_bytes * 100, 1)
+            host["memory_scope"] = "container"
+            host["memory_source"] = source
+            break
+        except (OSError, ValueError, UnicodeError):
+            continue
+
+    # Fall back to actual host memory only when cgroup limits are unavailable.
+    if host["memory_total_mb"] is None:
+        try:
+            meminfo = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as mem_file:
+                for line in mem_file:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                        meminfo[parts[0]] = int(parts[1])
+            total_kb = meminfo.get("MemTotal:")
+            available_kb = meminfo.get("MemAvailable:")
+            if total_kb and available_kb is not None and 0 <= available_kb <= total_kb:
+                host["memory_total_mb"] = round(total_kb / 1024, 1)
+                host["memory_available_mb"] = round(available_kb / 1024, 1)
+                host["memory_used_percent"] = round((total_kb - available_kb) / total_kb * 100, 1)
+                host["memory_scope"] = "host"
+                host["memory_source"] = "procfs"
+        except (OSError, ValueError, UnicodeError):
+            pass
+
+    return {
+        "generated_at": _iso(now),
+        "database": {
+            "customers": total_users,
+            "suspended_customers": suspended_users,
+            "accounts": total_accounts,
+            "queries_total": total_queries,
+            "queries_active": len(active_queries),
+            "queries_stopped": stopped_queries,
+            "posts_success_24h": success_24h,
+            "posts_error_24h": error_24h,
+        },
+        "workers": {
+            "active_queries": len(active_queries),
+            "running": running_workers,
+            "not_confirmed": not_confirmed_workers,
+            "errors": worker_errors,
+            "items": workers,
+        },
+        "scheduler": {
+            "status": scheduler_status,
+            "heartbeat_age_seconds": scheduler_age,
+            "last_error": scheduler_state.get("last_error"),
+        },
+        "host": host,
+        "data_sources": {
+            "database": "live",
+            "worker_heartbeat": "process-local",
+            "scheduler_heartbeat": "process-local",
+            "memory": host["memory_source"] or "unavailable",
+            "cpu_load": "os.getloadavg" if host["load_average"] is not None else "unavailable",
+        },
+    }
 
 
 @router.get("/admin/keys")
