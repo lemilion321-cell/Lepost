@@ -9,7 +9,7 @@ import re
 import ipaddress
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Request, APIRouter, Depends, HTTPException
@@ -917,6 +917,90 @@ def _require_admin(user: User):
     if not user.is_admin:
         raise HTTPException(403, "Hanya admin yang bisa akses ini")
 
+
+@router.get("/admin/monitoring/overview")
+def admin_monitoring_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Operational snapshot from live DB rows and this process worker heartbeats."""
+    _require_admin(user)
+    now = utcnow()
+    since = now - timedelta(hours=24)
+    total_users = db.query(User).filter(User.is_admin == False).count()
+    suspended_users = db.query(User).filter(User.is_admin == False, User.is_suspended == True).count()
+    total_accounts = db.query(Account).count()
+    active_queries = db.query(Query).filter(Query.status == "active").all()
+    stopped_queries = db.query(Query).filter(Query.status != "active").count()
+    total_queries = db.query(Query).count()
+    success_24h = db.query(Log).filter(Log.level == "SUCCESS", Log.created_at >= since).count()
+    error_24h = db.query(Log).filter(Log.level == "ERROR", Log.created_at >= since).count()
+
+    # Lazy import avoids coupling API module initialization to worker startup.
+    from app.worker import _worker_runtime
+    workers = []
+    running_workers = 0
+    not_confirmed_workers = 0
+    worker_errors = 0
+    for q in active_queries:
+        state = dict(_worker_runtime.get(q.id) or {})
+        heartbeat = state.get("heartbeat_at")
+        age = None
+        if heartbeat:
+            try:
+                stamp = datetime.fromisoformat(heartbeat.replace("Z", "+00:00"))
+                if stamp.tzinfo is not None:
+                    stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
+                age = max(0, int((now - stamp).total_seconds()))
+            except (TypeError, ValueError, OverflowError):
+                age = None
+        fresh = age is not None and age <= 180
+        runtime_status = state.get("status")
+        if fresh and runtime_status == "running":
+            worker_status = "running"
+            running_workers += 1
+        elif fresh and runtime_status == "error":
+            worker_status = "error"
+            worker_errors += 1
+            not_confirmed_workers += 1
+        else:
+            worker_status = "waiting" if not state else "stale"
+            not_confirmed_workers += 1
+        workers.append({
+            "query_id": q.id, "query_type": q.query_type,
+            "channel_name": q.channel_name or q.channel_id,
+            "status": worker_status, "heartbeat_age_seconds": age,
+            "last_error": state.get("last_error"),
+        })
+
+    host = {"load_average": None, "memory_total_mb": None, "memory_available_mb": None, "memory_used_percent": None}
+    try:
+        host["load_average"] = [round(float(v), 2) for v in os.getloadavg()]
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", "r", encoding="ascii") as mem_file:
+            for line in mem_file:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                    meminfo[parts[0]] = int(parts[1])
+        total_kb, available_kb = meminfo.get("MemTotal:"), meminfo.get("MemAvailable:")
+        if total_kb and available_kb is not None and 0 <= available_kb <= total_kb:
+            host["memory_total_mb"] = round(total_kb / 1024, 1)
+            host["memory_available_mb"] = round(available_kb / 1024, 1)
+            host["memory_used_percent"] = round((total_kb - available_kb) / total_kb * 100, 1)
+    except (OSError, ValueError, UnicodeError):
+        pass
+    return {
+        "generated_at": _iso(now),
+        "database": {"customers": total_users, "suspended_customers": suspended_users, "accounts": total_accounts,
+                     "queries_total": total_queries, "queries_active": len(active_queries), "queries_stopped": stopped_queries,
+                     "posts_success_24h": success_24h, "posts_error_24h": error_24h},
+        "workers": {"active_queries": len(active_queries), "running": running_workers,
+                    "not_confirmed": not_confirmed_workers, "errors": worker_errors, "items": workers},
+        "host": host,
+        "data_sources": {"database": "live", "worker_heartbeat": "process-local",
+                         "host_memory": "procfs" if host["memory_total_mb"] is not None else "unavailable",
+                         "cpu_load": "os.getloadavg" if host["load_average"] is not None else "unavailable"},
+    }
 
 @router.get("/admin/keys")
 def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(get_db)):
