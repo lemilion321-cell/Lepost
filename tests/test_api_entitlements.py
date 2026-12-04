@@ -13,6 +13,7 @@ from app.api import (
     QueryIn,
     TargetIn,
     add_query,
+    admin_patch_user,
     admin_user_logs,
     get_activity,
     get_stats,
@@ -25,6 +26,7 @@ from app.models import (
     SessionLocal,
     User,
     UserLicense,
+    UserPatch,
     engine,
     utcnow,
 )
@@ -120,6 +122,40 @@ class ApiEntitlementAndTenantTests(unittest.TestCase):
                     else:
                         endpoint(user=user, db=self.db)
                 self.assertEqual(raised.exception.status_code, 403)
+
+
+    def test_admin_cannot_create_perpetual_license_by_toggling_flags(self):
+        user = self.make_user("unlicensed")
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as raised:
+            admin_patch_user(
+                uid=user.id,
+                inp=UserPatch(allow_bypass=False, allow_dashboard=False),
+                user=self.make_user("admin-license", is_admin=True),
+                db=self.db,
+            )
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIsNone(
+            self.db.query(UserLicense).filter_by(user_id=user.id).first()
+        )
+
+    def test_admin_can_assign_flags_when_adding_explicit_license_days(self):
+        user = self.make_user("new-license")
+        admin = self.make_user("admin-days", is_admin=True)
+        self.db.commit()
+
+        result = admin_patch_user(
+            uid=user.id,
+            inp=UserPatch(add_days=30, allow_bypass=True, allow_dashboard=True),
+            user=admin,
+            db=self.db,
+        )
+        self.assertTrue(result["ok"])
+        license_row = self.db.query(UserLicense).filter_by(user_id=user.id).one()
+        self.assertTrue(license_row.allow_bypass)
+        self.assertTrue(license_row.allow_dashboard)
+        self.assertGreater(license_row.expires_at, utcnow())
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
