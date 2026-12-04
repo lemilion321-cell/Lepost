@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  syntax-and-regression:
+    runs-on: ubuntu-latest
+    env:
+      DB_URL: sqlite://
+      JWT_SECRET: lepost-ci-only-jwt-secret
+      TOKEN_ENC_SECRET: lepost-ci-only-token-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Python compile check
+        run: python -m compileall -q app config.py run.py migrate.py migrate_channel_state.py re_encrypt_tokens.py
+      - name: JavaScript syntax check
+        run: node --check static/app.js
+      - name: API entitlement and tenant regression tests
+        run: python -m unittest discover -s tests -v

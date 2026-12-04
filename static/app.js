@@ -602,7 +602,7 @@ async function loadAdminUsers() {
   try {
     const list = await api('/admin/users');
     $('user-list').innerHTML = list.map(u => `
-      <div class="acc-row col" data-uid="${u.id}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
+      <div class="acc-row col" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
           <p class="acc-name">${esc(u.username)}</p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
@@ -646,8 +646,11 @@ async function saveUser(id, el) {
   if (v('pw')   !== '') body.new_password  = v('pw');
   const chkBypass = row.querySelector('[data-f="bypass"]');
   const chkDash = row.querySelector('[data-f="dashboard"]');
-  if (chkBypass) body.allow_bypass = chkBypass.checked;
-  if (chkDash) body.allow_dashboard = chkDash.checked;
+  // No-license users must not gain a perpetual license from default unchecked flags.
+  // Include feature flags only for an existing license or when days are being added now.
+  const licenseWillExist = row.dataset.hasLicense === 'true' || body.add_days !== undefined;
+  if (licenseWillExist && chkBypass) body.allow_bypass = chkBypass.checked;
+  if (licenseWillExist && chkDash) body.allow_dashboard = chkDash.checked;
   if (!Object.keys(body).length) return toast('Isi minimal satu kolom dulu.', true);
   setBusy(el, true);
   try {
