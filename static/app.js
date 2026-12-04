@@ -404,8 +404,11 @@ async function loadAdminStats() {
   const box = $('admin-stats-box');
   try {
     const [users, keys] = await Promise.all([api('/admin/users'), api('/admin/keys')]);
-    const active  = users.filter(u => !u.expired && !u.is_admin);
-    const expired = users.filter(u =>  u.expired && !u.is_admin);
+    const members = users.filter(u => !u.is_admin);
+    const active = members.filter(u => u.has_license && !u.expired && !u.is_suspended);
+    const expired = members.filter(u => u.has_license && u.expired && !u.is_suspended);
+    const suspended = members.filter(u => u.is_suspended);
+    const noLicense = members.filter(u => !u.has_license);
     const usedKeys  = keys.filter(k => k.used_by);
     const availKeys = keys.filter(k => !k.used_by);
     box.innerHTML = `
@@ -414,6 +417,8 @@ async function loadAdminStats() {
         <div class="admin-stat"><p class="admin-stat-n">${expired.length}</p><p class="admin-stat-l">User Expired</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${usedKeys.length}</p><p class="admin-stat-l">Key Terpakai</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${availKeys.length}</p><p class="admin-stat-l">Key Tersedia</p></div>
+        <div class="admin-stat"><p class="admin-stat-n">${suspended.length}</p><p class="admin-stat-l">User Suspend</p></div>
+        <div class="admin-stat"><p class="admin-stat-n">${noLicense.length}</p><p class="admin-stat-l">Tanpa Lisensi</p></div>
       </div>
       <h3 class="sub-h" style="margin-top:16px">User aktif (masa aktif tersisa)</h3>
       ${active.length
@@ -561,9 +566,9 @@ async function loadAdminUsers() {
       <div class="acc-row col" data-uid="${u.id}">
         <div class="row-top">
           <p class="acc-name">${esc(u.username)}</p>
-          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : u.expired ? 'Habis' : 'Aktif'}</span>
+          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
-        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
+        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
