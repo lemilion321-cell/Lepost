@@ -30,10 +30,12 @@ from app.api import (
     check_rate_limit,
     record_failed_login,
     IPBlacklist,
+    License,
     UserPatch,
     add_query,
     admin_patch_user,
     admin_monitoring_overview,
+    admin_analytics_overview,
     admin_user_logs,
     get_activity,
     get_stats,
@@ -108,6 +110,30 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as raised:
             add_query(request, user=user, db=self.db)
         self.assertEqual(raised.exception.status_code, 403)
+
+
+    def test_bypass_rejects_duplicate_account_targets(self):
+        user = self.make_user("duplicate-bypass")
+        account = self.make_account(user)
+        self.db.add(UserLicense(
+            user_id=user.id,
+            expires_at=utcnow() + timedelta(days=30),
+            allow_bypass=True,
+        ))
+        self.db.commit()
+
+        request = QueryIn(
+            query_type="bypass",
+            bypass_data=[
+                TargetIn(account_id=account.id, content="first"),
+                TargetIn(account_id=account.id, content="second"),
+            ],
+            channel_id="123456789012345",
+            channel_name="test-channel",
+        )
+        with self.assertRaises(HTTPException) as raised:
+            add_query(request, user=user, db=self.db)
+        self.assertEqual(raised.exception.status_code, 400)
 
     def test_bypass_creation_succeeds_when_entitled(self):
         user = self.make_user("entitled")
@@ -418,6 +444,46 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as raised:
             admin_list_audit_logs(user=customer_a, db=self.db)
         self.assertEqual(raised.exception.status_code, 403)
+
+
+    def test_admin_analytics_uses_real_rows_and_leaves_unavailable_metrics_null(self):
+        active = self.make_user("analytics-active")
+        expired = self.make_user("analytics-expired")
+        suspended = self.make_user("analytics-suspended")
+        no_license = self.make_user("analytics-no-license")
+        admin = self.make_user("analytics-admin", is_admin=True)
+        suspended.is_suspended = True
+
+        self.db.add_all([
+            UserLicense(user_id=active.id, expires_at=utcnow() + timedelta(days=3)),
+            UserLicense(user_id=expired.id, expires_at=utcnow() - timedelta(days=1)),
+        ])
+        self.db.add_all([
+            License(key="LP-ANALYTICS-USED", days=30, used_by=active.id, used_at=utcnow()),
+            License(key="LP-ANALYTICS-AVAILABLE", days=30),
+        ])
+        self.db.add_all([
+            Log(level="SUCCESS", message="real success", created_at=utcnow() - timedelta(hours=2)),
+            Log(level="ERROR", message="real error", created_at=utcnow() - timedelta(hours=1)),
+        ])
+        self.db.commit()
+
+        result = admin_analytics_overview(user=admin, db=self.db)
+        self.assertEqual(result["customers"]["total"], 4)
+        self.assertEqual(result["customers"]["active"], 1)
+        self.assertEqual(result["customers"]["expired"], 1)
+        self.assertEqual(result["customers"]["suspended"], 1)
+        self.assertEqual(result["customers"]["without_license"], 1)
+        self.assertEqual(result["customers"]["expiring_7d"], 1)
+        self.assertEqual(result["licenses"]["keys_total"], 2)
+        self.assertEqual(result["licenses"]["keys_used"], 1)
+        self.assertEqual(result["licenses"]["keys_redeemed_30d"], 1)
+        self.assertEqual(result["operations"]["posts_success_7d"], 1)
+        self.assertEqual(result["operations"]["posts_error_7d"], 1)
+        self.assertEqual(result["operations"]["success_rate_7d"], 50.0)
+        self.assertEqual(result["operations"]["log_retention_days"], 30)
+        self.assertIsNone(result["revenue"]["amount"])
+        self.assertIsNone(result["retention"]["rate"])
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")

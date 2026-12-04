@@ -1084,3 +1084,17 @@ button.pill { cursor: pointer; font: inherit; }
   #admin-monitoring-box .admin-stat { padding:10px 8px; }
   #admin-monitoring-box .admin-stat-n { font-size:22px; }
 }
+
+
+/* ── Admin analytics ── */
+.analytics-list { display:grid; gap:7px; margin-top:8px; }
+.analytics-day { display:grid; grid-template-columns:88px minmax(50px,1fr) 64px; gap:8px; align-items:center; }
+.analytics-date, .analytics-count { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.analytics-count { text-align:right; }
+.analytics-bar { display:flex; overflow:hidden; height:8px; border-radius:999px; background:var(--surface2); }
+.analytics-success { display:block; background:var(--go); }
+.analytics-error { display:block; background:var(--stop); }
+@media (max-width:420px) {
+  .analytics-day { grid-template-columns:72px minmax(40px,1fr) 54px; gap:6px; }
+  .analytics-date, .analytics-count { font-size:11px; }
+}
