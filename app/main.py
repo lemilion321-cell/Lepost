@@ -298,8 +298,8 @@ app = FastAPI(lifespan=lifespan)
 @app.middleware("http")
 async def check_ip_blacklist(request, call_next):
     from app.api import _blacklist_cache, _blacklist_loaded, _load_blacklist
-    client_host = request.client.host if request.client else "127.0.0.1"
-    ip = request.headers.get("x-forwarded-for", client_host).split(",")[0].strip()
+    # Uvicorn resolves forwarded addresses only from configured trusted proxies.
+    ip = request.client.host if request.client else "unknown"
     if not _blacklist_loaded:
         db = SessionLocal()
         try:
