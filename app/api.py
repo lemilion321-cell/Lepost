@@ -549,29 +549,17 @@ def check_rate_limit(ip: str, db: Session = None):
             session.close()
 
 
-def _auto_ban_ip(ip: str, db: Session = None):
+def _auto_ban_ip(ip: str, session: Session):
     """Persist an IP blacklist entry after repeated lockouts."""
-    owns_session = db is None
-    session = db or SessionLocal()
     try:
-        try:
-            ipaddress.ip_address(ip)
-        except ValueError:
-            return
-        existing = session.query(IPBlacklist).filter_by(ip=ip).first()
-        if not existing:
-            session.add(IPBlacklist(ip=ip, reason="Auto-ban: too many failed logins"))
-            session.flush()
-            _blacklist_cache.add(ip)
-    except Exception:
-        log.exception("_auto_ban_ip error")
-        if owns_session:
-            session.rollback()
-    finally:
-        if owns_session:
-            if session.new:
-                session.commit()
-            session.close()
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return
+    existing = session.query(IPBlacklist).filter_by(ip=ip).first()
+    if not existing:
+        session.add(IPBlacklist(ip=ip, reason="Auto-ban: too many failed logins"))
+        session.flush()
+        _blacklist_cache.add(ip)
 
 
 def record_failed_login(ip: str, db: Session = None):
