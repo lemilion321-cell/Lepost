@@ -1152,6 +1152,11 @@ def _require_owner(user: User):
     if not user.is_admin:
         raise HTTPException(403, "Hanya Super Admin yang dapat mengelola staff.")
 
+def _protect_super_admin_target(actor: User, target: User):
+    if target.is_admin and not actor.is_admin:
+        raise HTTPException(403, "Staff tidak dapat mengubah akun Super Admin.")
+
+
 
 @router.get("/admin/staff")
 def admin_list_staff(user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -1828,6 +1833,7 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
+    _protect_super_admin_target(user, target)
     if inp.new_password:
         target.password_hash = hash_pw(inp.new_password)
     ul = _get_ul(db, uid)
@@ -1874,6 +1880,7 @@ def admin_stop_user_queries(uid: int, user: User = Depends(current_user), db: Se
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
+    _protect_super_admin_target(user, target)
     acc_ids = {i for (i,) in db.query(Account.id).filter(Account.owner_id == uid).all()}
     stopped = 0
     for q in db.query(Query).filter(Query.status == "active").all():
@@ -1942,6 +1949,7 @@ def admin_stop_user(uid: int, user: User = Depends(current_user), db: Session = 
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, "User tidak ditemukan")
+    _protect_super_admin_target(user, target)
     owned = _owned_ids(db, target)
     stopped = 0
     for q in db.query(Query).filter_by(status="active").all():
@@ -1955,7 +1963,7 @@ def admin_stop_user(uid: int, user: User = Depends(current_user), db: Session = 
 @router.post("/admin/stop_all")
 def admin_stop_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Stop paksa semua query dari semua user (global)."""
-    _require_admin(user, db)
+    _require_owner(user)
     n = db.query(Query).filter_by(status="active").update({"status": "stopped"})
     _write_audit(db, user, "queries_stopped_globally", "query", None, {"count": n})
     db.commit()
