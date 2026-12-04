@@ -28,6 +28,22 @@ def _dec_token(enc: str) -> str:
 
 log = logging.getLogger("autopost.worker")
 
+# Process-local heartbeat for admin monitoring; reset naturally on process restart.
+_worker_runtime: dict = {}
+
+def _mark_worker(q_id: int, status: str = "running", error: str = None):
+    now = utcnow().isoformat() + "Z"
+    state = _worker_runtime.setdefault(q_id, {"started_at": now})
+    state["heartbeat_at"] = now
+    state["status"] = status
+    if error:
+        state["last_error"] = str(error)[:500]
+    elif status == "running":
+        state.pop("last_error", None)
+
+def _forget_worker(q_id: int):
+    _worker_runtime.pop(q_id, None)
+
 MIN_DELAY_SEC = 5.0
 
 # ── Koordinasi giliran bypass (global per user_id) ────────────────────────
@@ -447,6 +463,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 
 
 async def run_query_loop(q_id: int):
+    _mark_worker(q_id, "starting")
     log.info("Worker nyala buat Query ID %s", q_id)
     first = True   # post pertama langsung jalan, berikutnya nunggu delay
     validated = False  # sudah validasi token?
@@ -459,10 +476,13 @@ async def run_query_loop(q_id: int):
 
     while True:
         try:
+            _mark_worker(q_id, "running")
             cfg = _load_cfg(q_id)
             if cfg is None:
+                _forget_worker(q_id)
                 return  # query dihapus -> worker berhenti
             if cfg["status"] != "active":
+                _mark_worker(q_id, "stopped")
                 # Bug #3 fix: reset validated saat distop, supaya re-validasi pas distart lagi
                 if last_status == "active":
                     validated = False
@@ -538,6 +558,7 @@ async def run_query_loop(q_id: int):
                 while elapsed < wait_sec:
                     cfg = _load_cfg(q_id)
                     if cfg is None:
+                        _forget_worker(q_id)
                         return
                     if cfg["status"] != "active":
                         break
@@ -545,11 +566,14 @@ async def run_query_loop(q_id: int):
                     if cfg.get("last_run") != base_last_run:
                         log.info("Query %s: last_run berubah, tidur dipotong (reset cooldown)", q_id)
                         break
+                    # Refresh while waiting so long configured delays do not look like dead workers.
+                    _mark_worker(q_id, "running")
                     sleep_chunk = min(TICK, wait_sec - elapsed)
                     await asyncio.sleep(sleep_chunk)
                     elapsed += sleep_chunk
                 cfg = _load_cfg(q_id)
                 if cfg is None:
+                    _forget_worker(q_id)
                     return
                 if cfg["status"] != "active":
                     continue
@@ -609,7 +633,9 @@ async def run_query_loop(q_id: int):
                 _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
                 return
             _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)
+            _mark_worker(q_id, "running")
         except asyncio.CancelledError:
+            _mark_worker(q_id, "cancelled")
             raise
         except Exception as e:
             log.exception("Worker error (query %s)", q_id)
