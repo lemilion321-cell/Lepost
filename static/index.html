@@ -329,9 +329,13 @@
         </form>
         <div id="key-new" class="key-new" hidden></div>
         <h3 class="sub-h">Daftar key</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <input id="key-search" class="input" type="search" placeholder="Cari key, catatan, atau user..." oninput="filterAdminRows('key-list', 'key-search', 'key-status-filter')" style="flex:1;min-width:180px">
+          <select id="key-status-filter" class="input" onchange="filterAdminRows('key-list', 'key-search', 'key-status-filter')" style="width:auto;min-width:130px"><option value="all">Semua status</option><option value="available">Tersedia</option><option value="used">Terpakai</option></select>
+        </div>
         <div id="key-list" class="acc-list"></div>
       </div>
-      <div id="atab-users" hidden><div id="user-list" class="acc-list"></div></div>
+      <div id="atab-users" hidden><input id="user-search" class="input" type="search" placeholder="Cari username atau status..." oninput="filterAdminRows('user-list', 'user-search')" style="width:100%;margin-bottom:10px"><div id="user-list" class="acc-list"></div></div>
       <div id="atab-stats" hidden>
         <div id="admin-stats-box" class="acc-list"><p class="hint">Memuat statistik...</p></div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -346,6 +350,7 @@
           <input id="bl-reason" class="inp" placeholder="Alasan (opsional)" style="flex:2;min-width:150px">
           <button type="button" class="btn btn-danger btn-sm" data-act="ban-ip">Ban IP</button>
         </div>
+        <input id="blacklist-search" class="input" type="search" placeholder="Cari alamat IP atau alasan..." oninput="filterAdminRows('blacklist-list', 'blacklist-search')" style="width:100%;margin-bottom:10px">
         <div id="blacklist-list" class="acc-list"><p class="hint">Memuat...</p></div>
       </div>
       <div id="atab-broadcast" hidden>
@@ -360,6 +365,8 @@
           </div>
         </form>
         <div id="bc-current" class="acc-list" style="margin-top:16px"></div>
+        <h3 class="sub-h">Riwayat broadcast terbaru</h3>
+        <div id="bc-history" class="acc-list"><p class="hint">Memuat riwayat...</p></div>
       </div>
     </section>
 </main>

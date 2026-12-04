@@ -6,6 +6,7 @@ Semua endpoint dari source_lama + endpoint baru untuk ui_baru:
 import json
 import os
 import re
+import ipaddress
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -268,6 +269,7 @@ def _user_out(u: User, db: Session) -> dict:
         "id": u.id,
         "username": u.username,
         "is_admin": u.is_admin,
+        "has_license": ul is not None,
         "expired": _is_expired(ul),
         "seconds_left": sec,
         "expires_at": _iso(ul.expires_at) if ul else None,
@@ -932,6 +934,8 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
             "days": k.days,
             "max_accounts": k.max_accounts,
             "max_queries": k.max_queries,
+            "allow_bypass": bool(k.allow_bypass),
+            "allow_dashboard": bool(k.allow_dashboard),
             "note": k.note,
             "used_by": used_name,
             "used_at": _iso(k.used_at),
@@ -973,6 +977,21 @@ def admin_list_users(user: User = Depends(current_user), db: Session = Depends(g
     _require_admin(user)
     users = db.query(User).order_by(User.id).all()
     return [_user_out(u, db) for u in users]
+
+
+@router.get("/admin/users/{uid}/licenses")
+def admin_user_license_history(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user)
+    if not db.get(User, uid):
+        raise HTTPException(404, "User tidak ditemukan")
+    rows = db.query(License).filter_by(used_by=uid).order_by(License.used_at.desc(), License.id.desc()).all()
+    return [{
+        "id": row.id,
+        "key": row.key,
+        "days": row.days,
+        "used_at": _iso(row.used_at),
+        "note": row.note or "",
+    } for row in rows]
 
 
 @router.patch("/admin/users/{uid}")
@@ -1132,6 +1151,20 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
     return {"ok": True}
 
 # ─────────────────────────── admin: broadcast ───────────────────────────
+@router.get("/admin/broadcast/history")
+def admin_broadcast_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user)
+    latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
+    rows = db.query(Broadcast).filter(Broadcast.message != "").order_by(Broadcast.id.desc()).limit(20).all()
+    return [{
+        "id": row.id,
+        "message": row.message,
+        "type": row.type,
+        "created_at": _iso(row.created_at),
+        "active": bool(latest and latest.id == row.id and latest.message),
+    } for row in rows]
+
+
 @router.get("/admin/broadcast")
 def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
@@ -1144,8 +1177,7 @@ def admin_get_broadcast(user: User = Depends(current_user), db: Session = Depend
 @router.post("/admin/broadcast")
 def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
-    # hapus broadcast lama, simpan yang baru
-    db.query(Broadcast).delete()
+    # Simpan sebagai entri baru agar riwayat broadcast tetap tersedia.
     db.add(Broadcast(message=inp.message, type=inp.type))
     db.commit()
     return {"ok": True}
@@ -1154,8 +1186,11 @@ def admin_set_broadcast(inp: BroadcastIn, user: User = Depends(current_user), db
 @router.delete("/admin/broadcast")
 def admin_del_broadcast(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user)
-    db.query(Broadcast).delete()
-    db.commit()
+    latest = db.query(Broadcast).order_by(Broadcast.id.desc()).first()
+    if latest and latest.message:
+        # Tombstone kosong menonaktifkan broadcast tanpa menghapus riwayat.
+        latest.message = ""
+        db.commit()
     return {"ok": True}
 
 
@@ -1176,6 +1211,10 @@ def ban_ip(data: dict, user: User = Depends(current_user), db: Session = Depends
     reason = data.get("reason", "").strip()
     if not ip:
         raise HTTPException(400, "IP tidak boleh kosong")
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        raise HTTPException(400, "Format alamat IP tidak valid")
     existing = db.query(IPBlacklist).filter_by(ip=ip).first()
     if existing:
         raise HTTPException(400, "IP sudah di-blacklist")

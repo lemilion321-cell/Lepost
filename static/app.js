@@ -400,12 +400,27 @@ const fmtDate = iso => iso
   ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
   : '-';
 
+function filterAdminRows(listId, searchId, statusId) {
+  const list = $(listId), search = $(searchId), status = statusId ? $(statusId) : null;
+  if (!list || !search) return;
+  const term = search.value.trim().toLowerCase();
+  const selected = status ? status.value : 'all';
+  [...list.children].forEach(row => {
+    const matchesText = row.textContent.toLowerCase().includes(term);
+    const matchesStatus = !status || selected === 'all' || row.dataset.keyStatus === selected;
+    row.hidden = !(matchesText && matchesStatus);
+  });
+}
+
 async function loadAdminStats() {
   const box = $('admin-stats-box');
   try {
     const [users, keys] = await Promise.all([api('/admin/users'), api('/admin/keys')]);
-    const active  = users.filter(u => !u.expired && !u.is_admin);
-    const expired = users.filter(u =>  u.expired && !u.is_admin);
+    const members = users.filter(u => !u.is_admin);
+    const active = members.filter(u => u.has_license && !u.expired && !u.is_suspended);
+    const expired = members.filter(u => u.has_license && u.expired && !u.is_suspended);
+    const suspended = members.filter(u => u.is_suspended);
+    const noLicense = members.filter(u => !u.has_license);
     const usedKeys  = keys.filter(k => k.used_by);
     const availKeys = keys.filter(k => !k.used_by);
     box.innerHTML = `
@@ -414,6 +429,8 @@ async function loadAdminStats() {
         <div class="admin-stat"><p class="admin-stat-n">${expired.length}</p><p class="admin-stat-l">User Expired</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${usedKeys.length}</p><p class="admin-stat-l">Key Terpakai</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${availKeys.length}</p><p class="admin-stat-l">Key Tersedia</p></div>
+        <div class="admin-stat"><p class="admin-stat-n">${suspended.length}</p><p class="admin-stat-l">User Suspend</p></div>
+        <div class="admin-stat"><p class="admin-stat-n">${noLicense.length}</p><p class="admin-stat-l">Tanpa Lisensi</p></div>
       </div>
       <h3 class="sub-h" style="margin-top:16px">User aktif (masa aktif tersisa)</h3>
       ${active.length
@@ -457,7 +474,7 @@ async function exportUsersCSV() {
     const rows = [['username','status','sisa_hari','max_accounts','max_queries','expires_at']];
     users.forEach(u => rows.push([
       u.username,
-      u.is_admin ? 'admin' : u.expired ? 'expired' : 'aktif',
+      u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no_license' : u.expired ? 'expired' : 'aktif',
       u.seconds_left != null ? Math.floor(u.seconds_left / 86400) : '∞',
       u.max_accounts || '∞',
       u.max_queries || '∞',
@@ -493,6 +510,7 @@ async function loadBroadcastCurrent() {
   const box = $('bc-current');
   try {
     const r = await api('/admin/broadcast');
+    await loadBroadcastHistory();
     if (!r || !r.message) {
       box.innerHTML = '<p class="hint">Tidak ada broadcast aktif.</p>';
       return;
@@ -501,7 +519,25 @@ async function loadBroadcastCurrent() {
   } catch { box.innerHTML = '<p class="hint">Gagal memuat broadcast.</p>'; }
 }
 
+async function loadBroadcastHistory() {
+  const box = $('bc-history');
+  if (!box) return;
+  try {
+    const rows = await api('/admin/broadcast/history');
+    box.innerHTML = rows.length ? rows.map(r => `
+      <div class="acc-row col">
+        <div class="row-top">
+          <span class="badge ${r.type === 'danger' ? 'badge-bad' : r.type === 'warn' ? 'pill-warn' : 'badge-adm'}">${esc(r.type || 'info')}</span>
+          ${r.active ? '<span class="badge badge-ok">Aktif</span>' : '<span class="hint">Arsip</span>'}
+          <span class="hint">${esc(fmtDate(r.created_at))}</span>
+        </div>
+        <p class="acc-meta" style="white-space:pre-wrap">${esc(r.message)}</p>
+      </div>`).join('') : '<p class="hint">Belum ada riwayat broadcast.</p>';
+  } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+}
+
 async function clearBroadcast() {
+  if (!(await ask('Hapus broadcast aktif?', 'Notifikasi yang sedang tampil akan dihapus dari dashboard user.', 'Hapus'))) return;
   try {
     await api('/admin/broadcast', { method: 'DELETE' });
     toast('Broadcast dihapus.');
@@ -514,12 +550,12 @@ async function loadAdminKeys() {
     const list = await api('/admin/keys');
     $('key-list').innerHTML = list.length
       ? list.map(k => `
-          <div class="acc-row col">
+          <div class="acc-row col" data-key-status="${k.used_by ? 'used' : 'available'}">
             <div class="row-top">
               <p class="acc-name key-code">${esc(k.key)}</p>
               <span class="badge ${k.used_by ? 'badge-bad' : 'badge-ok'}">${k.used_by ? 'Terpakai' : 'Tersedia'}</span>
             </div>
-            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) : ''}</p>
+            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
             <div class="row-actions">
               <button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(k.key)}">Salin</button>
               ${k.used_by ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-key" data-id="${k.id}">Revoke</button>` : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Hapus</button>`}
@@ -558,16 +594,17 @@ async function loadAdminUsers() {
   try {
     const list = await api('/admin/users');
     $('user-list').innerHTML = list.map(u => `
-      <div class="acc-row col" data-uid="${u.id}">
+      <div class="acc-row col" data-uid="${u.id}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
           <p class="acc-name">${esc(u.username)}</p>
-          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : u.expired ? 'Habis' : 'Aktif'}</span>
+          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
-        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
+        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_dashboard ? ' · Dashboard' : ''}</p>
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-licenses" data-id="${u.id}" data-name="${esc(u.username)}">Lisensi</button>
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
@@ -679,6 +716,35 @@ async function viewUserLogs(id, name) {
         }).join('')}</ul>`;
     openDialog('dlg-user-logs', document.activeElement);
   } catch(e) { toast(e.message, true); }
+}
+
+async function viewUserLicenses(id, name) {
+  try {
+    const rows = await api(`/admin/users/${id}/licenses`);
+    let overlay = document.getElementById('dlg-user-licenses');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'dlg-user-licenses';
+      overlay.className = 'overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.innerHTML = `<div class="dialog" style="max-width:600px;width:95%">
+        <h2 class="dlg-title" id="user-licenses-title"></h2>
+        <div id="user-licenses-body" style="max-height:55vh;overflow-y:auto;margin:12px 0"></div>
+        <div class="dlg-actions"><button type="button" class="btn btn-ghost" id="user-licenses-close">Tutup</button></div>
+      </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('#user-licenses-close').addEventListener('click', () => closeDialog('dlg-user-licenses'));
+      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-licenses'); });
+    }
+    overlay.querySelector('#user-licenses-title').textContent = `Riwayat Lisensi: ${name}`;
+    overlay.querySelector('#user-licenses-body').innerHTML = rows.length ? rows.map(row => `
+      <div class="acc-row col">
+        <p class="key-code">${esc(row.key)}</p>
+        <p class="acc-meta">${row.days} hari · Ditukar ${esc(fmtDate(row.used_at))}${row.note ? ' · ' + esc(row.note) : ''}</p>
+      </div>`).join('') : '<p class="hint">Belum ada riwayat penukaran yang tersimpan.</p>';
+    openDialog('dlg-user-licenses', document.activeElement);
+  } catch (e) { toast(e.message, true); }
 }
 
 async function delUser(id, name) {
@@ -2095,6 +2161,7 @@ document.addEventListener('click', e => {
     case 'save-user':        return saveUser(id, el);
     case 'del-user':         return delUser(id, el.dataset.name);
     case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
+    case 'view-user-licenses': return viewUserLicenses(id, el.dataset.name);
     case 'toggle-user-edit': return toggleUserEdit(id);
     case 'suspend-user':     return suspendUser(id, el);
     case 'stop-queries':     return stopUserQueries(id);
@@ -2276,7 +2343,7 @@ async function loadBlacklist() {
     const data = await api('/admin/blacklist');
     if (!data.length) { box.innerHTML = '<p class="hint">Belum ada IP yang di-ban.</p>'; return; }
     box.innerHTML = data.map(r => `
-      <div class="acc-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div class="acc-item" data-search="${esc(r.ip)} ${esc(r.reason || '')}" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div>
           <strong>${esc(r.ip)}</strong>
           ${r.reason ? `<span class="hint" style="margin-left:8px">${esc(r.reason)}</span>` : ''}
