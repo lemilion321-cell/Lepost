@@ -400,6 +400,18 @@ const fmtDate = iso => iso
   ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
   : '-';
 
+function filterAdminRows(listId, searchId, statusId) {
+  const list = $(listId), search = $(searchId), status = statusId ? $(statusId) : null;
+  if (!list || !search) return;
+  const term = search.value.trim().toLowerCase();
+  const selected = status ? status.value : 'all';
+  [...list.children].forEach(row => {
+    const matchesText = row.textContent.toLowerCase().includes(term);
+    const matchesStatus = !status || selected === 'all' || row.dataset.keyStatus === selected;
+    row.hidden = !(matchesText && matchesStatus);
+  });
+}
+
 async function loadAdminStats() {
   const box = $('admin-stats-box');
   try {
@@ -507,6 +519,7 @@ async function loadBroadcastCurrent() {
 }
 
 async function clearBroadcast() {
+  if (!(await ask('Hapus broadcast aktif?', 'Notifikasi yang sedang tampil akan dihapus dari dashboard user.', 'Hapus'))) return;
   try {
     await api('/admin/broadcast', { method: 'DELETE' });
     toast('Broadcast dihapus.');
@@ -519,12 +532,12 @@ async function loadAdminKeys() {
     const list = await api('/admin/keys');
     $('key-list').innerHTML = list.length
       ? list.map(k => `
-          <div class="acc-row col">
+          <div class="acc-row col" data-key-status="${k.used_by ? 'used' : 'available'}">
             <div class="row-top">
               <p class="acc-name key-code">${esc(k.key)}</p>
               <span class="badge ${k.used_by ? 'badge-bad' : 'badge-ok'}">${k.used_by ? 'Terpakai' : 'Tersedia'}</span>
             </div>
-            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) : ''}</p>
+            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
             <div class="row-actions">
               <button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(k.key)}">Salin</button>
               ${k.used_by ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-key" data-id="${k.id}">Revoke</button>` : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Hapus</button>`}
@@ -563,7 +576,7 @@ async function loadAdminUsers() {
   try {
     const list = await api('/admin/users');
     $('user-list').innerHTML = list.map(u => `
-      <div class="acc-row col" data-uid="${u.id}">
+      <div class="acc-row col" data-uid="${u.id}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
           <p class="acc-name">${esc(u.username)}</p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
@@ -2281,7 +2294,7 @@ async function loadBlacklist() {
     const data = await api('/admin/blacklist');
     if (!data.length) { box.innerHTML = '<p class="hint">Belum ada IP yang di-ban.</p>'; return; }
     box.innerHTML = data.map(r => `
-      <div class="acc-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div class="acc-item" data-search="${esc(r.ip)} ${esc(r.reason || '')}" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div>
           <strong>${esc(r.ip)}</strong>
           ${r.reason ? `<span class="hint" style="margin-left:8px">${esc(r.reason)}</span>` : ''}
