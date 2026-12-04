@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auth import hash_pw
-from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, utcnow, Account
+from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account
 from app.worker import run_query_loop, start_all_gateways
 from config import BASE_DIR, ADMIN_PASSWORD, TOKEN_ENC_KEY
 
@@ -24,7 +24,12 @@ LOG_KEEP_DAYS = 30
 def _prune_logs():
     db = SessionLocal()
     try:
-        db.query(Log).filter(Log.created_at < utcnow() - timedelta(days=LOG_KEEP_DAYS)).delete()
+        cutoff = utcnow() - timedelta(days=LOG_KEEP_DAYS)
+        db.query(Log).filter(Log.created_at < cutoff).delete()
+        db.query(LoginAttempt).filter(
+            LoginAttempt.updated_at < cutoff,
+            (LoginAttempt.locked_until.is_(None) | (LoginAttempt.locked_until < utcnow())),
+        ).delete(synchronize_session=False)
         db.commit()
     except Exception:
         db.rollback()
@@ -293,8 +298,8 @@ app = FastAPI(lifespan=lifespan)
 @app.middleware("http")
 async def check_ip_blacklist(request, call_next):
     from app.api import _blacklist_cache, _blacklist_loaded, _load_blacklist
-    client_host = request.client.host if request.client else "127.0.0.1"
-    ip = request.headers.get("x-forwarded-for", client_host).split(",")[0].strip()
+    # Uvicorn resolves forwarded addresses only from configured trusted proxies.
+    ip = request.client.host if request.client else "unknown"
     if not _blacklist_loaded:
         db = SessionLocal()
         try:

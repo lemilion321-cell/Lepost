@@ -118,6 +118,17 @@ class Log(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ip_address: Mapped[str] = mapped_column(String(45), unique=True, index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    first_attempt: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    lockout_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, index=True)
+
+
 class AdminNote(Base):
     __tablename__ = "admin_notes"
     id: Mapped[int] = mapped_column(primary_key=True)

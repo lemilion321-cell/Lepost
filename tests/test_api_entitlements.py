@@ -32,10 +32,10 @@ from app.api import (
     admin_list_keys_paginated,
     admin_bulk_user_action,
     BulkUserAction,
-    _login_attempts,
     _blacklist_cache,
     check_rate_limit,
     record_failed_login,
+    LoginAttempt,
     IPBlacklist,
     License,
     UserPatch,
@@ -319,25 +319,29 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
     def test_repeated_login_lockouts_accumulate_and_persist_auto_ban(self):
         ip = "203.0.113.77"
         now = datetime.utcnow()
-        _login_attempts[ip] = {
-            "count": 5,
-            "first_attempt": now - timedelta(hours=1),
-            "locked_until": now - timedelta(seconds=1),
-            "lockout_count": 2,
-        }
+        self.db.add(LoginAttempt(
+            ip_address=ip,
+            count=5,
+            first_attempt=now - timedelta(hours=1),
+            locked_until=now - timedelta(seconds=1),
+            lockout_count=2,
+            updated_at=now - timedelta(hours=1),
+        ))
+        self.db.commit()
 
-        check_rate_limit(ip)
-        self.assertEqual(_login_attempts[ip]["count"], 0)
-        self.assertEqual(_login_attempts[ip]["lockout_count"], 2)
+        check_rate_limit(ip, self.db)
+        entry = self.db.query(LoginAttempt).filter_by(ip_address=ip).first()
+        self.assertEqual(entry.count, 0)
+        self.assertEqual(entry.lockout_count, 2)
 
         for _ in range(5):
-            record_failed_login(ip)
+            record_failed_login(ip, self.db)
 
-        self.assertIsNotNone(
-            self.db.query(IPBlacklist).filter_by(ip=ip).first()
-        )
+        self.assertIsNotNone(self.db.query(IPBlacklist).filter_by(ip=ip).first())
         self.assertIn(ip, _blacklist_cache)
-        _login_attempts.pop(ip, None)
+        self.db.query(LoginAttempt).filter_by(ip_address=ip).delete()
+        self.db.query(IPBlacklist).filter_by(ip=ip).delete()
+        self.db.commit()
         _blacklist_cache.discard(ip)
 
 
