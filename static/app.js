@@ -3351,3 +3351,21 @@ if (landingMenu) {
     if (landingMenu.open && !landingMenu.contains(event.target)) landingMenu.open = false;
   });
 }
+
+const keyPreset = document.getElementById('key-preset');
+if (keyPreset) {
+  const presets = {
+    starter: { days: 7, accounts: 2, queries: 20, bypass: false },
+    pro: { days: 30, accounts: 5, queries: 100, bypass: true },
+    business: { days: 30, accounts: 15, queries: 300, bypass: true },
+  };
+  keyPreset.addEventListener('change', () => {
+    const preset = presets[keyPreset.value];
+    if (!preset) return;
+    document.getElementById('key-days').value = preset.days;
+    document.getElementById('key-acc').value = preset.accounts;
+    document.getElementById('key-ch').value = preset.queries;
+    document.getElementById('key-bypass').checked = preset.bypass;
+    document.getElementById('key-dashboard').checked = true;
+  });
+}
