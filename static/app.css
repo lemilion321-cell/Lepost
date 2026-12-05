@@ -1143,7 +1143,7 @@ button.pill { cursor: pointer; font: inherit; }
 }
 
 /* Landing page — dark surfaces and warm accent shared with the app. */
-#view-login { --landing-line: #302c2b; }
+#view-login { --landing-line: #302c2b; --serif: Fraunces, Georgia, serif; }
 #view-login .land-top { min-height: 70px; border-bottom: 1px solid var(--landing-line); }
 #view-login .land-brand { font-size: 20px; font-weight: 700; letter-spacing: -.03em; }
 #view-login .land-top > .btn { border-color: var(--landing-line); color: var(--text2); }
@@ -1232,8 +1232,8 @@ button.pill { cursor: pointer; font: inherit; }
 }
 #view-login .eyebrow { display: inline-flex; align-items: center; gap: 8px; }
 #view-login .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #da956b; }
-#view-login .land-h1 { font-size: clamp(40px, 8.5vw, 68px); }
-#view-login .land-h1 em { display: block; }
+#view-login .land-h1 { font-size: clamp(32px, 7.8vw, 66px); line-height: 1.09; font-weight: 600; letter-spacing: -.035em; }
+#view-login .land-h1 em { color: #e2a078; }
 #view-login .land-cta .btn { justify-content: center; }
 #view-login #fitur .land-lead { max-width: 570px; }
 #view-login .feat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1292,4 +1292,21 @@ button.pill { cursor: pointer; font: inherit; }
 @keyframes schedule-tick {
   from { box-shadow: 0 0 0 0 rgba(239,178,132,.65); }
   to { box-shadow: 0 0 0 9px rgba(239,178,132,0); }
+}
+
+#view-login .feat p strong { color: #eee2d7; font-weight: 600; }
+#view-login .land-h2 { text-wrap: balance; font-weight: 600; }
+#view-login .land-lead { text-wrap: pretty; }
+#view-login .hint a { color: #edba98; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  #view-login .land-copy > :is(.land-h1, .land-lead, .land-cta),
+  #view-login .purchase-faq details[open] p {
+    animation: landing-arrive .42s cubic-bezier(.2,.75,.3,1) both;
+  }
+  #view-login .land-copy > .land-lead { animation-delay: .06s; }
+  #view-login .land-copy > .land-cta { animation-delay: .12s; }
+}
+@keyframes landing-arrive {
+  from { opacity: .6; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }

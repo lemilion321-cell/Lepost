@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=15">
+<link rel="stylesheet" href="/static/app.css?v=16">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -28,11 +28,11 @@
 
   <section class="land-hero">
     <div class="land-copy">
-      <p class="eyebrow">Otomasi Discord</p>
-      <h1 class="land-h1">Kamu atur jadwal. <em>LePost yang posting.</em></h1>
-      <p class="land-lead">Auto Post berjalan di server 24/7 selama layanan dan akun aktif. Tutup laptopmu, lalu cek hasil kirim dari HP kapan saja.</p>
+      <p class="eyebrow">Jasa Auto Post Discord</p>
+      <h1 class="land-h1">Posting jalan sendiri, <em>24 jam non-stop.</em></h1>
+      <p class="land-lead">Tulis pesan promosi, pilih channel Discord, lalu tentukan jedanya. LePost mengirim sesuai jadwal selama layanan dan akunmu aktif, bahkan saat HP kamu mati.</p>
       <div class="land-cta">
-        <a class="btn btn-primary" href="#harga">Pilih paket <span aria-hidden="true">↗</span></a>
+        <a class="btn btn-primary" href="#harga">Lihat paket <span aria-hidden="true">↗</span></a>
         <a class="btn" href="#auth-card">Masuk / Daftar</a>
       </div>
       <figure class="schedule-sample">
@@ -46,7 +46,7 @@
     </div>
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
-      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Masuk ke akun atau daftar menggunakan key.</p></div>
+      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Sudah punya akun? Masuk untuk melihat jadwalmu. Pengguna baru bisa daftar dengan key dari owner.</p></div>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
         <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
         <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
@@ -78,43 +78,43 @@
         </div>
         <p id="signup-err" class="notice-inline" role="alert" hidden></p>
         <button id="signup-btn" type="submit" class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
-        <p class="hint">Belum punya key? Hubungi owner di bagian bawah halaman.</p>
+        <p class="hint">Belum punya key? <a href="#harga">Pilih paket dulu.</a></p>
       </form>
     </div>
   </section>
 
   <section id="fitur" class="land-sec">
-    <h2 class="land-h2">Dari posting sampai balas DM.</h2>
-    <p class="land-lead">Atur ritme tiap channel, pilih akun untuk membalas pesan, dan lihat kiriman yang perlu kamu cek lagi.</p>
+    <h2 class="land-h2">Dari jadwal posting sampai balasan DM.</h2>
+    <p class="land-lead">Kelola pesan yang kamu kirim ke channel dan balasan untuk orang yang menghubungimu, langsung dari satu dashboard.</p>
     <ul class="feat-grid">
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Jadwalkan pesan ke channel pilihan. Proses dapat berjalan siang dan malam selama layanan dan akun aktif.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Delay Fleksibel</h3><p>Pilih jeda 1 menit sampai 7 hari untuk setiap query.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Gunakan beberapa akun secara bergiliran sesuai konfigurasi.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Atur pesan dan channel tujuan sekali. Server menjalankan jadwalmu, jadi kamu bisa menutup dashboard setelah Auto Post aktif.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Jeda pengiriman</h3><p>Pilih jeda dari <strong>1 menit hingga 7 hari</strong> untuk setiap jadwal.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Tentukan akun yang akan bergantian mengirim pesan.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun &amp; Proxy</h3><p>Tambahkan beberapa akun dan atur proxy untuk tiap akun.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Pilih akun Discord, tulis balasan DM, lalu atur jeda sebelum pengirim yang sama mendapat balasan lagi.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Atur aktivitas, gambar, dan detail profil Discord dari dashboard.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Pantau log sukses dan gagal serta grafik aktivitas 7 hari.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Siapkan balasan DM khusus untuk tiap akun. Kamu bisa mengatur kapan orang yang sama boleh menerima balasan lagi.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Pilih nama aktivitas, gambar, dan teks yang ingin kamu tampilkan di profil Discord.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Lihat kiriman yang berhasil atau gagal, lalu cek pola pengiriman lewat <strong>grafik 7 hari</strong>.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></span><h3>Tiket Bantuan</h3><p>Buat tiket dan lihat balasan admin langsung di dashboard.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Countdown Timer</h3><p>Pantau waktu menuju posting berikutnya di tiap query.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Hitung mundur</h3><p>Lihat berapa lama lagi pesan berikutnya akan dikirim.</p></li>
     </ul>
   </section>
 
   <section id="harga" class="land-sec land-pricing">
-    <h2 class="land-h2">Paket untuk kebutuhanmu</h2>
-    <p class="land-lead">Pilih paket, lalu hubungi owner untuk mendapatkan key. Gunakan key tersebut saat daftar.</p>
+    <h2 class="land-h2">Berapa channel yang kamu kelola?</h2>
+    <p class="land-lead">Mulai dari 2 akun dan 15 channel di Starter. Bandingkan kapasitas dan masa aktif di bawah, lalu pesan key lewat WhatsApp.</p>
     <ul class="price-grid">
-      <li class="price-card"><p class="price-name">Starter</p><p class="price-amt"><span class="price-cur">Rp</span>8<span class="price-k">rb</span><span class="price-per">/minggu</span></p><ul class="price-feat"><li>2 akun Discord</li><li>15 channel</li><li>Delay fleksibel</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854">Hubungi owner</a></li>
-      <li class="price-card price-card-pop"><p class="price-name">Pro</p><p class="price-amt"><span class="price-cur">Rp</span>25<span class="price-k">rb</span><span class="price-per">/bulan</span></p><ul class="price-feat"><li>8 akun Discord</li><li>150 channel</li><li>Mode Bypass</li><li>Dashboard &amp; export CSV</li></ul><a class="btn btn-primary btn-block" href="https://wa.me/6282186928854">Hubungi owner</a></li>
-      <li class="price-card"><p class="price-name">Agency</p><p class="price-amt"><span class="price-cur">Rp</span>85<span class="price-k">rb</span><span class="price-per">/3 bulan</span></p><ul class="price-feat"><li>30 akun Discord</li><li>300 channel</li><li>Mode Bypass</li><li>Dashboard &amp; export CSV</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854">Hubungi owner</a></li>
+      <li class="price-card"><p class="price-name">Starter</p><p class="price-amt"><span class="price-cur">Rp</span>8<span class="price-k">rb</span><span class="price-per">/minggu</span></p><ul class="price-feat"><li>2 akun Discord</li><li>15 channel</li><li>Delay fleksibel</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Starter%20LePost.">Tanya paket Starter</a></li>
+      <li class="price-card price-card-pop"><p class="price-name">Pro</p><p class="price-amt"><span class="price-cur">Rp</span>25<span class="price-k">rb</span><span class="price-per">/bulan</span></p><ul class="price-feat"><li>8 akun Discord</li><li>150 channel</li><li>Mode Bypass</li><li>Dashboard &amp; ekspor CSV</li></ul><a class="btn btn-primary btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Pro%20LePost.">Tanya paket Pro</a></li>
+      <li class="price-card"><p class="price-name">Agency</p><p class="price-amt"><span class="price-cur">Rp</span>85<span class="price-k">rb</span><span class="price-per">/3 bulan</span></p><ul class="price-feat"><li>30 akun Discord</li><li>300 channel</li><li>Mode Bypass</li><li>Dashboard &amp; ekspor CSV</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Agency%20LePost.">Tanya paket Agency</a></li>
     </ul>
   </section>
 
   <section class="land-sec">
-    <h2 class="land-h2">Cara mulai</h2>
+    <h2 class="land-h2">Mulai jadwal pertamamu</h2>
     <ol class="steps">
-      <li class="step"><span class="step-n">1</span><div><h3>Beli key</h3><p>Hubungi owner, pilih paket durasi dan jumlah akun / channel.</p></div></li>
-      <li class="step"><span class="step-n">2</span><div><h3>Daftar</h3><p>Isi username, password, dan key kamu di form daftar.</p></div></li>
-      <li class="step"><span class="step-n">3</span><div><h3>Tambah akun &amp; jalanin</h3><p>Masukkan akun Discord, pilih channel, atur delay, lalu start.</p></div></li>
+      <li class="step"><span class="step-n">1</span><div><h3>Pesan key</h3><p>Pilih paket, lalu hubungi owner lewat WhatsApp untuk membeli key aktivasi.</p></div></li>
+      <li class="step"><span class="step-n">2</span><div><h3>Aktifkan akun LePost</h3><p>Buka “Daftar pakai key”, buat username dan password, lalu masukkan key dari owner.</p></div></li>
+      <li class="step"><span class="step-n">3</span><div><h3>Jalankan Auto Post</h3><p>Tambahkan akun Discord, pilih channel, tulis pesan, lalu atur jeda dan mulai pengiriman.</p></div></li>
     </ol>
   </section>
 
@@ -127,7 +127,7 @@
 
   <section id="kontak" class="land-sec land-contact">
     <h2 class="land-h2">Hubungi Owner</h2>
-    <p class="land-lead">Mau beli key, tanya paket, atau ada kendala? Chat langsung aja.</p>
+    <p class="land-lead">Kirim jumlah akun dan channel yang ingin kamu kelola. Owner bisa membantumu memilih paket dan mendapatkan key.</p>
     <div class="contact-list contact-static">
       <a class="contact-item contact-item-whatsapp" href="https://wa.me/6282186928854" target="_blank" rel="noopener">
         <span class="contact-platform-icon" style="--platform-color:#25D366" aria-hidden="true"><svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.129.558 4.126 1.533 5.857L.057 23.857a.5.5 0 0 0 .619.633l6.19-1.63A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.861 0-3.609-.5-5.112-1.374l-.363-.214-3.76.991 1.009-3.68-.234-.381A9.943 9.943 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg></span>
