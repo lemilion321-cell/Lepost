@@ -138,23 +138,36 @@ const clearBg = key => { state.bgErr[key] = false; };
 async function api(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  const { timeoutMs, ...fetchOpts } = opts;
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let r;
   try {
-    r = await fetch(API + path, { ...opts, headers });
-  } catch {
-    throw new Error('Tidak bisa terhubung ke server.');
+    try {
+      r = await fetch(API + path, { ...fetchOpts, headers, ...(controller ? { signal: controller.signal } : {}) });
+    } catch {
+      if (controller?.signal.aborted) throw new Error('Server terlalu lama merespons. Coba lagi.');
+      throw new Error('Tidak bisa terhubung ke server.');
+    }
+    if (r.status === 401 && path !== '/login') { logout(); throw new Error('Sesi habis, login lagi.'); }
+    let txt;
+    try { txt = await r.text(); }
+    catch (e) {
+      if (controller?.signal.aborted) throw new Error('Server terlalu lama merespons. Coba lagi.');
+      throw e;
+    }
+    let data = {};
+    try { data = txt ? JSON.parse(txt) : {}; } catch { data = { raw: txt }; }
+    if (!r.ok) {
+      let msg = 'Terjadi kesalahan di server.';
+      if (typeof data.detail === 'string') msg = data.detail;
+      else if (Array.isArray(data.detail)) msg = data.detail.map(d => (d.loc ? d.loc.slice(1).join('.') + ': ' : '') + d.msg).join('; ');
+      throw new Error(msg);
+    }
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  if (r.status === 401 && path !== '/login') { logout(); throw new Error('Sesi habis, login lagi.'); }
-  const txt = await r.text();
-  let data = {};
-  try { data = txt ? JSON.parse(txt) : {}; } catch { data = { raw: txt }; }
-  if (!r.ok) {
-    let msg = 'Terjadi kesalahan di server.';
-    if (typeof data.detail === 'string') msg = data.detail;
-    else if (Array.isArray(data.detail)) msg = data.detail.map(d => (d.loc ? d.loc.slice(1).join('.') + ': ' : '') + d.msg).join('; ');
-    throw new Error(msg);
-  }
-  return data;
 }
 
 /* ───────── auth ───────── */
@@ -459,7 +472,7 @@ async function loadAdminMonitoring() {
   if (!box) return;
   _adminMonitorLoading = true;
   try {
-    const r = await api('/admin/monitoring/overview');
+    const r = await api('/admin/monitoring/overview', { timeoutMs: 20000 });
     const d = r.database || {}, w = r.workers || {}, host = r.host || {}, scheduler = r.scheduler || {};
     const cards = [
       ['Pelanggan', d.customers ?? '—'],
@@ -694,7 +707,7 @@ async function loadAdminAnalytics() {
   _adminAnalyticsLoading = true;
   if (!box.dataset.loaded) box.innerHTML = '<p class="hint">Memuat analytics...</p>';
   try {
-    const r = await api('/admin/analytics/overview');
+    const r = await api('/admin/analytics/overview', { timeoutMs: 20000 });
     const c = r.customers || {}, l = r.licenses || {}, o = r.operations || {};
     const cards = [
       ['Pelanggan aktif', c.active ?? '—'],
@@ -1325,7 +1338,7 @@ async function loadSupportTickets() {
   const box = $('support-ticket-list');
   if (!box) return;
   try {
-    const tickets = await api('/support/tickets');
+    const tickets = await api('/support/tickets', { timeoutMs: 20000 });
     box.innerHTML = tickets.length ? tickets.map(ticket => `
       <div class="acc-row col">
         <div class="row-top"><p class="acc-name">#${esc(String(ticket.id))} · ${esc(ticket.subject)}</p><span class="badge ${ticket.status === 'open' || ticket.status === 'in_progress' ? 'pill-warn' : 'badge-adm'}">${esc(ticket.status)}</span></div>
@@ -1412,6 +1425,13 @@ function navigate(tab, push = true) {
   showTab(tab);
 }
 function showTab(tab) {
+  if (tab === 'support' && !state.me?.is_suspended &&
+      (state.me?.is_admin || state.me?.admin_permissions?.includes('support.manage'))) {
+    tab = 'admin';
+    _activeAdminTab = 'support';
+    history.replaceState(null, '', '/admin');
+  }
+
   if (state.me?.is_suspended) {
     tab = 'support';
     if (currentRoute() !== tab) history.replaceState(null, '', '/support');
@@ -2865,7 +2885,6 @@ async function boot() {
   const app = $('app');
   if (app) app.hidden = false;
   if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
-  showTab(currentRoute());
   try { state.me = await api('/me'); } catch { return; }
   renderMe();
   if (currentRoute() === 'admin') setAdminTab(_activeAdminTab);
