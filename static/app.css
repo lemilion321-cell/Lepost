@@ -1108,3 +1108,17 @@ button.pill { cursor: pointer; font: inherit; }
 .admin-bulk-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0; }
 .admin-bulk-tools .label { margin:0; }
 .admin-bulk-tools .input { max-width:220px; }
+
+/* Mobile readability for login and administration. */
+#view-login, [data-view="admin"], [data-view="support"] {
+  --muted: #a0a2ac;
+}
+@media (max-width: 600px) {
+  .admin-tabs { flex-wrap: wrap; overflow: visible; }
+  .admin-tabs button { flex: 1 0 auto; min-height: 44px; }
+  #view-login .hint, #view-login .land-lead,
+  [data-view="admin"] .hint, [data-view="support"] .hint {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+}

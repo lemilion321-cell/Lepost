@@ -2039,16 +2039,31 @@ def admin_suspend_user(uid: int, user: User = Depends(current_user), db: Session
     return {"ok": True, "is_suspended": target.is_suspended}
 
 
+@router.delete("/admin/users/{uid}/premium")
+def admin_revoke_premium(uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_admin(user, db)
+    target = db.get(User, uid)
+    if not target:
+        raise HTTPException(404, "User tidak ditemukan")
+    if _staff_role(db, target):
+        raise HTTPException(403, "Premium hanya dapat dicabut untuk pelanggan.")
+    license_row = db.query(UserLicense).filter_by(user_id=uid).with_for_update().first()
+    if license_row is None:
+        raise HTTPException(409, "Pelanggan sudah tidak memiliki lisensi.")
+    db.delete(license_row)
+    _write_audit(db, user, "premium_revoked", "user", uid, {})
+    db.commit()
+    return {"ok": True}
+
+
 @router.delete("/admin/keys/{kid}")
 def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Revoke / hapus key lisensi."""
     _require_admin(user, db)
-    lic = db.get(License, kid)
+    lic = db.query(License).filter_by(id=kid).with_for_update().first()
     if not lic:
         raise HTTPException(404, "Key tidak ditemukan")
-    if lic.used_by:
-        db.query(UserLicense).filter_by(user_id=lic.used_by).delete()
-        db.flush()
+    if lic.used_by is not None or lic.used_at is not None:
+        raise HTTPException(409, "Key sudah dipakai dan disimpan dalam riwayat.")
     _write_audit(db, user, "license_key_revoked", "license", kid, {"used_by": lic.used_by})
     db.delete(lic)
     db.commit()
