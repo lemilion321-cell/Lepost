@@ -1340,3 +1340,15 @@ button.pill { cursor: pointer; font: inherit; }
   #view-login .land-cta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #view-login .land-cta .btn { padding-inline: 10px; text-align: center; }
 }
+
+#view-login .land-cta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 460px);
+}
+#view-login .land-cta .btn {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 8px;
+  text-align: center;
+}
