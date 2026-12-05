@@ -30,7 +30,6 @@ from app.api import (
     check_rate_limit,
     record_failed_login,
     IPBlacklist,
-    License,
     UserPatch,
     add_query,
     admin_patch_user,
