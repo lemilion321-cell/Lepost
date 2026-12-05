@@ -1393,3 +1393,13 @@ button.pill { cursor: pointer; font: inherit; }
 @media (max-width: 350px) {
   .land-header-actions > .btn { padding-inline: 9px; font-size: 12px; }
 }
+
+#view-login .price-feat li strong { color: #ece6e2; font-weight: 600; }
+#view-login .plan-upgrade {
+  max-width: 680px; margin: 24px auto 0; padding: 20px;
+  border: 1px solid #493830; border-radius: 14px;
+  background: linear-gradient(135deg, #211b1b, #17171c);
+}
+#view-login .plan-upgrade h3 { color: #f1e9e4; font-size: 16px; font-weight: 650; }
+#view-login .plan-upgrade p { margin-top: 7px; color: #c4bab6; font-size: 14px; line-height: 1.6; }
+#view-login .plan-upgrade a { display: inline-block; margin-top: 12px; color: #e8aa83; font-size: 14px; font-weight: 600; text-underline-offset: 4px; }
