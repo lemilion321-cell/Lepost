@@ -12,7 +12,7 @@ from sqlalchemy import or_
 from cryptography.fernet import Fernet
 
 from app.discord_client import Discord
-from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState
+from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -280,7 +280,7 @@ def _load_acc(acc_id):
         a = db.get(Account, acc_id)
         if not a:
             return None
-        return {"label": a.label, "token": _dec_token(a.token_enc), "proxy": a.proxy or "", "user": a.discord_username}
+        return {"label": a.label, "token": _dec_token(a.token_enc), "proxy": effective_account_proxy(db, a), "user": a.discord_username}
     finally:
         db.close()
 
@@ -674,13 +674,19 @@ def _load_acc_presence(acc_id: int):
         a = db.get(Account, acc_id)
         if not a:
             return None
+        owner = db.get(User, a.owner_id)
+        license_row = db.query(UserLicense).filter_by(user_id=a.owner_id).first()
+        rpc_allowed = bool(owner and not owner.is_suspended and (
+            owner.is_admin or (license_row and license_row.allow_rpc and
+                               (license_row.expires_at is None or license_row.expires_at > utcnow()))
+        ))
         return {
             "token": _dec_token(a.token_enc),
-            "proxy": a.proxy or "",
+            "proxy": effective_account_proxy(db, a),
             "status": a.discord_status or "online",
             "custom_text": a.discord_custom_text or "",
             "custom_emoji": a.discord_custom_emoji or "",
-            "rpc_json": a.rpc_json or "{}",
+            "rpc_json": (a.rpc_json or "{}") if rpc_allowed else "{}",
             "keep_online": a.keep_online or 0,
         }
     finally:
@@ -724,6 +730,41 @@ def _build_activities(rpc_json: str) -> list:
         return [act]
     except Exception:
         return []
+
+async def sync_gateway_rpc_permissions():
+    """Refresh live RPC activities when a license changes, without restarting posting."""
+    while True:
+        for account_id, gateway in list(_gateways.items()):
+            try:
+                data = _load_acc_presence(account_id)
+                if data and gateway.proxy != data["proxy"]:
+                    try:
+                        await restart_gateway(account_id)
+                    except Exception:
+                        # Keep the old entry so the next pass can retry a failed reconnect.
+                        _gateways.setdefault(account_id, gateway)
+                        raise
+                    continue
+                desired = _build_activities(data["rpc_json"]) if data else []
+                # Elapsed timestamps change when rebuilt; compare the remaining fields.
+                def comparable(activities):
+                    return [{k: v for k, v in activity.items() if k != "timestamps"}
+                            for activity in activities]
+                if comparable(gateway.activities) == comparable(desired):
+                    continue
+                previous = gateway.activities
+                gateway.activities = desired
+                try:
+                    await gateway.send_presence()
+                except Exception:
+                    gateway.activities = previous
+                    raise
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Unable to refresh RPC permission for account %s", account_id)
+        await asyncio.sleep(5)
+
 
 async def start_gateway(acc_id: int):
     await stop_gateway(acc_id)

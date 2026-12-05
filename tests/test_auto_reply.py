@@ -29,7 +29,7 @@ class AutoReplyTests(unittest.IsolatedAsyncioTestCase):
         self.db.flush()
         self.account = Account(owner_id=self.owner.id, label="test", token_enc="test")
         self.db.add_all([self.account, UserLicense(user_id=self.owner.id,
-                         expires_at=utcnow() + timedelta(days=1))])
+                         expires_at=utcnow() + timedelta(days=1), allow_auto_reply=True)])
         self.db.commit()
 
     def tearDown(self):

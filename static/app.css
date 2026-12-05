@@ -1403,3 +1403,12 @@ button.pill { cursor: pointer; font: inherit; }
 #view-login .plan-upgrade h3 { color: #f1e9e4; font-size: 16px; font-weight: 650; }
 #view-login .plan-upgrade p { margin-top: 7px; color: #c4bab6; font-size: 14px; line-height: 1.6; }
 #view-login .plan-upgrade a { display: inline-block; margin-top: 12px; color: #e8aa83; font-size: 14px; font-weight: 600; text-underline-offset: 4px; }
+
+
+/* LePost brand mark */
+#view-login .land-brand .brand-mark, .sidebar .brand-mark {
+  background: #050508 url('/static/lepost-logo.png') center / 195% no-repeat;
+  border: 0;
+  overflow: hidden;
+}
+.land-brand .brand-mark svg, .sidebar .brand-mark svg { display: none; }

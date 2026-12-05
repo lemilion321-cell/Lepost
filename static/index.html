@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=26">
+<link rel="preload" href="/static/lepost-logo.png" as="image">
+<link rel="stylesheet" href="/static/app.css?v=32">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -18,9 +19,7 @@
 <div id="view-login" hidden>
   <header class="land-top">
     <div class="land-brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
-      </span>
+      <span class="brand-mark" aria-hidden="true"></span>
       LePost
     </div>
     <div class="land-header-actions">
@@ -398,7 +397,9 @@
           <p class="hint">Isi 0 di limit = tanpa batas.</p>
           <div class="two-col">
             <div class="field"><label class="label"><input type="checkbox" id="key-bypass"> Allow Bypass</label></div>
-            <div class="field"><label class="label"><input type="checkbox" id="key-dashboard"> Allow Dashboard</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-proxy"> Allow Proxy</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-rpc"> Allow Custom RPC</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-auto-reply"> Allow Auto Reply</label></div>
           </div>
           <button type="submit" class="btn btn-primary btn-block">Generate Key</button>
         </form>
@@ -711,7 +712,7 @@
           <input id="acc-token" class="input" type="password" autocomplete="off" placeholder="Token akun">
           <p id="acc-token-status" style="font-size:12px;margin-top:4px;min-height:16px"></p>
         </div>
-        <div class="field"><label class="label" for="acc-proxy">Proxy (opsional)</label><input id="acc-proxy" class="input" autocomplete="off" placeholder="socks5://user:pass@host:port"></div>
+        <div class="field"><label class="label" for="acc-proxy">Proxy (opsional)</label><input id="acc-proxy" class="input" autocomplete="off" placeholder="socks5://user:pass@host:port"><p id="proxy-locked-note" class="hint" hidden>Proxy belum termasuk paket. <button type="button" class="btn btn-sm" data-act="open-lic">Upgrade paket</button></p></div>
         <div style="display:flex;gap:8px;margin-top:8px">
           <button type="button" class="btn btn-block" onclick="closeDialog('dlg-add-acc')">Batal</button>
           <button type="submit" class="btn btn-primary btn-block">Simpan Akun</button>
@@ -720,6 +721,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=44"></script>
+  <script src="/static/app.js?v=45"></script>
 </body>
 </html>

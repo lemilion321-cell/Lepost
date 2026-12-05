@@ -9,7 +9,7 @@ os.environ["TOKEN_ENC_SECRET"] = "lepost-tests-only-token-secret"
 
 from fastapi import HTTPException
 from app.api import RpcIn, update_rpc
-from app.models import Account, Base, SessionLocal, User, engine
+from app.models import Account, Base, SessionLocal, User, UserLicense, engine
 from app.worker import _build_activities
 
 
@@ -27,6 +27,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         self.other = User(username="rpc-other", password_hash="hash")
         self.db.add_all([self.owner, self.other])
         self.db.flush()
+        self.db.add(UserLicense(user_id=self.owner.id, allow_rpc=True))
         self.account = Account(owner_id=self.owner.id, label="rpc", token_enc="test")
         self.db.add(self.account)
         self.db.commit()

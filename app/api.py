@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
-from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal
+from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
 from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
@@ -57,6 +57,9 @@ class License(Base):
     max_queries = Column(Integer, default=5)   # 0 = tidak terbatas
     allow_bypass = Column(Boolean, default=False)
     allow_dashboard = Column(Boolean, default=False)
+    allow_proxy = Column(Boolean, default=False)
+    allow_rpc = Column(Boolean, default=False)
+    allow_auto_reply = Column(Boolean, default=False)
     note = Column(String(64), default="")
     used_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     used_at = Column(DateTime, nullable=True)
@@ -288,12 +291,16 @@ def _require_active_license(db: Session, user: User):
 
 
 def _require_dashboard_access(db: Session, user: User):
-    """Enforce dashboard-stat entitlement at the API boundary, not only in the UI."""
-    if user.is_admin:
-        return
-    ul = _get_ul(db, user.id)
-    if ul is None or not ul.allow_dashboard:
-        raise HTTPException(403, "Fitur statistik belum aktif pada lisensi kamu.")
+    # Dashboard is included in every package.
+    _require_active_license(db, user)
+
+
+def _require_feature(db: Session, user: User, feature: str):
+    _require_active_license(db, user)
+    if not user.is_admin:
+        license_row = _get_ul(db, user.id)
+        if not getattr(license_row, feature, False):
+            raise HTTPException(403, "Fitur belum termasuk paket. Hubungi owner untuk upgrade.")
 
 
 def _user_out(u: User, db: Session) -> dict:
@@ -310,7 +317,11 @@ def _user_out(u: User, db: Session) -> dict:
         "max_accounts": ul.max_accounts if ul else 1,
         "max_queries": ul.max_queries if ul else 5,
         "allow_bypass": ul.allow_bypass if ul else False,
-        "allow_dashboard": ul.allow_dashboard if ul else False,
+        "allow_dashboard": True,
+        "allow_proxy": getattr(ul, "allow_proxy", False) if ul else False,
+        "allow_rpc": getattr(ul, "allow_rpc", False) if ul else False,
+        "allow_auto_reply": getattr(ul, "allow_auto_reply", False) if ul else False,
+
         "accounts": _user_account_count(db, u.id),
         "queries": _user_query_count(db, u.id),
         "is_suspended": u.is_suspended,
@@ -392,7 +403,10 @@ class KeyIn(BaseModel):
     max_accounts: int = Field(default=1, ge=0)
     max_queries: int = Field(default=5, ge=0)
     allow_bypass: bool = False
-    allow_dashboard: bool = False
+    allow_dashboard: bool = True
+    allow_proxy: bool = False
+    allow_rpc: bool = False
+    allow_auto_reply: bool = False
     note: str = Field(default="", max_length=64)
 
 
@@ -432,6 +446,9 @@ class UserPatch(BaseModel):
     max_queries: Optional[int] = Field(default=None, ge=0)
     allow_bypass: Optional[bool] = None
     allow_dashboard: Optional[bool] = None
+    allow_proxy: Optional[bool] = None
+    allow_rpc: Optional[bool] = None
+    allow_auto_reply: Optional[bool] = None
 
 
 class BroadcastIn(BaseModel):
@@ -495,6 +512,7 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
         max_queries=lic.max_queries,
         allow_bypass=lic.allow_bypass,
         allow_dashboard=lic.allow_dashboard,
+        allow_proxy=lic.allow_proxy, allow_rpc=lic.allow_rpc, allow_auto_reply=lic.allow_auto_reply,
     ))
     db.commit()
     reset_rate_limit(client_ip, db)
@@ -655,15 +673,25 @@ def redeem(inp: RedeemIn, user: User = Depends(current_user), db: Session = Depe
     base = max(ul.expires_at, now) if (ul and ul.expires_at and ul.expires_at > now) else now
     new_exp = base + timedelta(days=lic.days)
     if ul:
+        # A renewal must not reduce a currently active package's capacity.
+        active = ul.expires_at is None or ul.expires_at > now
         ul.expires_at = new_exp
-        ul.max_accounts = lic.max_accounts
-        ul.max_queries = lic.max_queries
+        if active:
+            ul.max_accounts = 0 if 0 in (ul.max_accounts, lic.max_accounts) else max(ul.max_accounts, lic.max_accounts)
+            ul.max_queries = 0 if 0 in (ul.max_queries, lic.max_queries) else max(ul.max_queries, lic.max_queries)
+        else:
+            ul.max_accounts = lic.max_accounts
+            ul.max_queries = lic.max_queries
         ul.allow_bypass = lic.allow_bypass or ul.allow_bypass
         ul.allow_dashboard = lic.allow_dashboard or ul.allow_dashboard
+        ul.allow_proxy = lic.allow_proxy or (active and ul.allow_proxy)
+        ul.allow_rpc = lic.allow_rpc or (active and ul.allow_rpc)
+        ul.allow_auto_reply = lic.allow_auto_reply or (active and ul.allow_auto_reply)
     else:
         db.add(UserLicense(
             user_id=user.id, expires_at=new_exp,
             max_accounts=lic.max_accounts, max_queries=lic.max_queries, allow_bypass=lic.allow_bypass, allow_dashboard=lic.allow_dashboard,
+            allow_proxy=lic.allow_proxy, allow_rpc=lic.allow_rpc, allow_auto_reply=lic.allow_auto_reply,
         ))
     lic.used_by = user.id
     lic.used_at = now
@@ -854,8 +882,10 @@ class TokenCheckIn(BaseModel):
     proxy: str = ""
 
 @router.post("/accounts/check-token")
-async def check_token(data: TokenCheckIn, user: User = Depends(current_user)):
+async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
+    if proxy:
+        _require_feature(db, user, "allow_proxy")
     if not token:
         raise HTTPException(400, "Token kosong")
     async with Discord(token, proxy) as dc:
@@ -869,6 +899,8 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user)):
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
+    if proxy:
+        _require_feature(db, user, "allow_proxy")
     if proxy and not PROXY_RE.match(proxy):
         raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
     # cek lisensi & limit akun (admin bebas)
@@ -927,9 +959,11 @@ class AccountPatch(BaseModel):
 @router.patch("/accounts/{aid}")
 async def patch_account(aid: int, data: AccountPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
+    if data.proxy and data.proxy.strip():
+        _require_feature(db, user, "allow_proxy")
     if data.token is not None:
         token = data.token.strip()
-        proxy = data.proxy.strip() if data.proxy is not None else (acc.proxy or "")
+        proxy = data.proxy.strip() if data.proxy is not None else effective_account_proxy(db, acc)
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
         async with Discord(token, proxy) as dc:
@@ -963,7 +997,7 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
 async def sync_account_profile(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Refresh dc_id, dc_avatar, discord_username dari Discord API untuk akun lama yang belum punya data ini."""
     acc = _get_account(db, aid, user)
-    async with Discord(_dec_token(acc.token_enc), acc.proxy) as dc:
+    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         result = await dc.me()
     if "error" in result:
         raise HTTPException(400, result.get("message", "Gagal konek Discord"))
@@ -976,7 +1010,7 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
 @router.get("/fetch/guilds/{account_id}")
 async def fetch_guilds(account_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), acc.proxy) as dc:
+    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         res = await dc.get_guilds()
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil server")
@@ -994,7 +1028,7 @@ async def fetch_channels(
     if not guild_id.isdigit():
         raise HTTPException(400, "Guild ID ga valid")
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), acc.proxy) as dc:
+    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         res = await dc.get_channels(guild_id)
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil channel")
@@ -1646,6 +1680,10 @@ def admin_list_keys_paginated(
             "max_queries": key.max_queries,
             "allow_bypass": bool(key.allow_bypass),
             "allow_dashboard": bool(key.allow_dashboard),
+            "allow_proxy": bool(key.allow_proxy),
+            "allow_rpc": bool(key.allow_rpc),
+            "allow_auto_reply": bool(key.allow_auto_reply),
+
             "note": key.note,
             "used_by": used_name,
             "used_at": _iso(key.used_at),
@@ -1677,6 +1715,10 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
             "max_queries": k.max_queries,
             "allow_bypass": bool(k.allow_bypass),
             "allow_dashboard": bool(k.allow_dashboard),
+            "allow_proxy": bool(k.allow_proxy),
+            "allow_rpc": bool(k.allow_rpc),
+            "allow_auto_reply": bool(k.allow_auto_reply),
+
             "note": k.note,
             "used_by": used_name,
             "used_at": _iso(k.used_at),
@@ -1705,6 +1747,7 @@ def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Sessio
             note=inp.note.strip(),
             allow_bypass=inp.allow_bypass,
             allow_dashboard=inp.allow_dashboard,
+            allow_proxy=inp.allow_proxy, allow_rpc=inp.allow_rpc, allow_auto_reply=inp.allow_auto_reply,
         )
         db.add(lic)
         created.append(k)
@@ -1900,7 +1943,8 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
     # Never create a perpetual license just because an admin edits feature flags or limits.
     # A customer without a license must receive an explicit duration first.
     if ul is None and any(value is not None for value in (
-        inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_dashboard
+        inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_dashboard,
+        inp.allow_proxy, inp.allow_rpc, inp.allow_auto_reply
     )):
         raise HTTPException(400, "Tambahkan masa aktif lisensi terlebih dahulu sebelum mengatur limit atau fitur.")
     if ul:
@@ -1912,6 +1956,10 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
             ul.allow_bypass = inp.allow_bypass
         if inp.allow_dashboard is not None:
             ul.allow_dashboard = inp.allow_dashboard
+        for feature in ("allow_proxy", "allow_rpc", "allow_auto_reply"):
+            value = getattr(inp, feature)
+            if value is not None:
+                setattr(ul, feature, value)
     # Removing Bypass entitlement must also stop existing Bypass workers.
     if inp.allow_bypass is False:
         owned = _owned_ids(db, target)
@@ -2244,7 +2292,7 @@ async def update_presence(aid: int, inp: PresenceIn, user: User = Depends(curren
     acc.keep_online = inp.keep_online
     db.commit()
     # Kirim status + custom status via REST API supaya persisten (bukan gateway yang mati beberapa detik)
-    async with Discord(_dec_token(acc.token_enc), acc.proxy) as dc:
+    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
         if isinstance(res, dict) and "error" in res:
             _discord_fail(res, "Gagal simpan status Discord")
@@ -2277,6 +2325,7 @@ async def bulk_update_webhook(aid: int, data: dict, user: User = Depends(current
 @router.patch("/accounts/{aid}/rpc")
 async def update_rpc(aid: int, inp: RpcIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
+    _require_feature(db, user, "allow_rpc")
     try:
         json.loads(inp.rpc_json)
     except Exception:
@@ -2324,7 +2373,7 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
 
     try:
         token = _dec_token(acc.token_enc)
-        async with Discord(token, acc.proxy) as dc:
+        async with Discord(token, effective_account_proxy(db, acc)) as dc:
             result = await dc.me()
 
         if "error" in result:

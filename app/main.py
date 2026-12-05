@@ -11,8 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.auth import hash_pw
-from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account
-from app.worker import run_query_loop, start_all_gateways
+from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
+from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
 from config import BASE_DIR, ADMIN_PASSWORD, TOKEN_ENC_KEY
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -244,7 +244,7 @@ async def lifespan(app: FastAPI):
         for _a in _accs:
             try:
                 _tok = _dec(_a.token_enc)
-                async with Discord(_tok, _a.proxy or "") as _dc:
+                async with Discord(_tok, effective_account_proxy(_db, _a)) as _dc:
                     _r = await _dc.me()
                 if "id" in _r:
                     _a.dc_id = str(_r["id"])
@@ -284,15 +284,17 @@ async def lifespan(app: FastAPI):
     
     await start_all_gateways()
     reply_task = asyncio.create_task(auto_reply_manager())
+    rpc_permission_task = asyncio.create_task(sync_gateway_rpc_permissions())
     try:
         yield
     finally:
         reply_task.cancel()
+        rpc_permission_task.cancel()
         m_task.cancel()
         n_task.cancel()
         for t in app.state.tasks.values():
             t.cancel()
-        await asyncio.gather(reply_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
+        await asyncio.gather(reply_task, rpc_permission_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan)

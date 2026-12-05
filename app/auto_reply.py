@@ -40,7 +40,7 @@ def _require_license(db: Session, user: User):
     if user.is_admin:
         return
     license_row = db.query(UserLicense).filter_by(user_id=user.id).first()
-    if not license_row or (license_row.expires_at and license_row.expires_at <= utcnow()):
+    if not license_row or not license_row.allow_auto_reply or (license_row.expires_at and license_row.expires_at <= utcnow()):
         raise HTTPException(403, "Lisensi aktif diperlukan.")
 
 
