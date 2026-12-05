@@ -1334,3 +1334,9 @@ button.pill { cursor: pointer; font: inherit; }
 @media (max-width: 600px) {
   #view-login .feat p, #view-login .feat:first-child p { font-size: 14px; line-height: 1.6; }
 }
+
+#view-login .land-cta .btn { gap: 10px; min-height: 50px; }
+@media (max-width: 479px) {
+  #view-login .land-cta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #view-login .land-cta .btn { padding-inline: 10px; text-align: center; }
+}
