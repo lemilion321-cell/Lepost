@@ -1133,3 +1133,11 @@ button.pill { cursor: pointer; font: inherit; }
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
+/* Keep feature descriptions readable on small screens. */
+.feat p { color: var(--text2); font-size: 14px; line-height: 1.6; }
+@media (max-width: 480px) {
+  .feat { padding: 15px; }
+  .feat h3 { line-height: 1.35; }
+  .price-card .btn { min-height: 44px; }
+}
