@@ -1222,3 +1222,44 @@ button.pill { cursor: pointer; font: inherit; }
   #view-login .feat-grid { column-gap: 32px; }
   #view-login .feat-grid > li:last-child:nth-child(odd) { grid-column: auto; max-width: none; }
 }
+
+/* Feature overview */
+#view-login .land-hero { position: relative; isolation: isolate; }
+#view-login .land-hero::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  width: min(700px, 100%); height: 390px; top: -30px; right: 0;
+  background: radial-gradient(ellipse at center, rgba(185,105,60,.14), transparent 68%);
+}
+#view-login .eyebrow { display: inline-flex; align-items: center; gap: 8px; }
+#view-login .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #da956b; }
+#view-login .land-h1 { font-size: clamp(40px, 8.5vw, 68px); }
+#view-login .land-h1 em { display: block; }
+#view-login .land-cta .btn { justify-content: center; }
+#view-login #fitur .land-lead { max-width: 570px; }
+#view-login .feat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#view-login .feat {
+  display: flex; flex-direction: column; gap: 0; min-width: 0; padding: 18px;
+  border: 1px solid #302e33; border-radius: 13px;
+  background: linear-gradient(145deg, #1b1a20, #14151a);
+}
+#view-login .feat:first-child {
+  grid-column: 1 / -1; padding: 22px;
+  border-color: #704a39;
+  background: radial-gradient(ellipse at 95% 0%, rgba(202,119,75,.2), transparent 58%), #1b1719;
+}
+#view-login .feat-ico { width: 38px; height: 38px; margin-bottom: 15px; }
+#view-login .feat:first-child .feat-ico { width: 44px; height: 44px; }
+#view-login .feat h3 { font-size: 15px; color: #f4f1ef; }
+#view-login .feat:first-child h3 { font-size: 20px; letter-spacing: -.02em; }
+#view-login .feat p { color: #c2bdc0; font-size: 13px; line-height: 1.55; margin-top: 7px; }
+#view-login .feat:first-child p { max-width: 520px; font-size: 14px; }
+#view-login .feat-status { display: block; margin: 5px 0 0; color: #dea785; font-size: 11px; }
+@media (max-width: 350px) {
+  #view-login .feat-grid { grid-template-columns: 1fr; }
+  #view-login .feat:first-child { grid-column: auto; }
+}
+@media (min-width: 760px) {
+  #view-login .feat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #view-login .feat:first-child { grid-column: span 2; }
+}
+#view-login .feat-grid > li:last-child:nth-child(odd) { grid-column: auto; max-width: none; }
