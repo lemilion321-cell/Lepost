@@ -494,7 +494,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         account = self.make_account(active)
         query = Query(
             query_type="auto",
-            bypass_data=f'[{\"account_id\": {account.id}, \"content\": \"analytics\"}]',
+            bypass_data=f'[{{"account_id": {account.id}, "content": "analytics"}}]',
             channel_id="123456789012345",
             status="stopped",
         )
