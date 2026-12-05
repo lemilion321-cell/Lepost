@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=16">
+<link rel="stylesheet" href="/static/app.css?v=17">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -35,13 +35,10 @@
         <a class="btn btn-primary" href="#harga">Lihat paket <span aria-hidden="true">↗</span></a>
         <a class="btn" href="#auth-card">Masuk / Daftar</a>
       </div>
-      <figure class="schedule-sample">
-        <figcaption><strong>Contoh jadwal</strong><span>Jeda 30 menit</span></figcaption>
-        <ol>
-          <li><time>09.00</time><span>Kirim pesan</span></li>
-          <li><time>09.30</time><span>Kirim ulang</span></li>
-          <li><time>10.00</time><span>Kirim ulang</span></li>
-        </ol>
+      <figure class="dm-preview">
+        <figcaption>Pratinjau Auto Reply</figcaption>
+        <div class="dm-line"><span>DM masuk</span><p>Kak, katalog barunya masih ada?</p></div>
+        <div class="dm-line dm-answer"><span>Balasan otomatis</span><p>Halo! Katalog terbaru ada di #katalog. Selamat pilih-pilih ✨</p></div>
       </figure>
     </div>
 
@@ -90,8 +87,8 @@
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Atur pesan dan channel tujuan sekali. Server menjalankan jadwalmu, jadi kamu bisa menutup dashboard setelah Auto Post aktif.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Jeda pengiriman</h3><p>Pilih jeda dari <strong>1 menit hingga 7 hari</strong> untuk setiap jadwal.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Tentukan akun yang akan bergantian mengirim pesan.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun &amp; Proxy</h3><p>Tambahkan beberapa akun dan atur proxy untuk tiap akun.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Siapkan balasan DM khusus untuk tiap akun. Kamu bisa mengatur kapan orang yang sama boleh menerima balasan lagi.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Akun &amp; Proxy</h3><p>Kelola beberapa akun Discord dengan proxy masing-masing.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Atur balasan DM tiap akun dan jeda balas per pengirim.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Pilih nama aktivitas, gambar, dan teks yang ingin kamu tampilkan di profil Discord.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Lihat kiriman yang berhasil atau gagal, lalu cek pola pengiriman lewat <strong>grafik 7 hari</strong>.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></span><h3>Tiket Bantuan</h3><p>Buat tiket dan lihat balasan admin langsung di dashboard.</p></li>
@@ -100,13 +97,12 @@
   </section>
 
   <section id="harga" class="land-sec land-pricing">
-    <h2 class="land-h2">Berapa channel yang kamu kelola?</h2>
-    <p class="land-lead">Mulai dari 2 akun dan 15 channel di Starter. Bandingkan kapasitas dan masa aktif di bawah, lalu pesan key lewat WhatsApp.</p>
-    <ul class="price-grid">
-      <li class="price-card"><p class="price-name">Starter</p><p class="price-amt"><span class="price-cur">Rp</span>8<span class="price-k">rb</span><span class="price-per">/minggu</span></p><ul class="price-feat"><li>2 akun Discord</li><li>15 channel</li><li>Delay fleksibel</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Starter%20LePost.">Tanya paket Starter</a></li>
-      <li class="price-card price-card-pop"><p class="price-name">Pro</p><p class="price-amt"><span class="price-cur">Rp</span>25<span class="price-k">rb</span><span class="price-per">/bulan</span></p><ul class="price-feat"><li>8 akun Discord</li><li>150 channel</li><li>Mode Bypass</li><li>Dashboard &amp; ekspor CSV</li></ul><a class="btn btn-primary btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Pro%20LePost.">Tanya paket Pro</a></li>
-      <li class="price-card"><p class="price-name">Agency</p><p class="price-amt"><span class="price-cur">Rp</span>85<span class="price-k">rb</span><span class="price-per">/3 bulan</span></p><ul class="price-feat"><li>30 akun Discord</li><li>300 channel</li><li>Mode Bypass</li><li>Dashboard &amp; ekspor CSV</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Agency%20LePost.">Tanya paket Agency</a></li>
-    </ul>
+    <div class="plan-inquiry">
+      <div><h2 class="land-h2">Pilih paket LePost</h2>
+        <p class="land-lead">Ceritakan kebutuhanmu lewat WhatsApp. Owner akan memberikan pilihan paket, harga terbaru, dan rincian fitur sebelum kamu membeli key.</p>
+      </div>
+      <a class="btn btn-primary" href="https://wa.me/6282186928854?text=Halo%2C%20boleh%20lihat%20paket%20LePost%20terbaru%3F">Tanya paket terbaru <span aria-hidden="true">↗</span></a>
+    </div>
   </section>
 
   <section class="land-sec">
@@ -120,7 +116,7 @@
 
   <section class="land-sec purchase-faq" aria-labelledby="faq-title">
     <h2 id="faq-title" class="land-h2">Sebelum pilih paket</h2>
-    <details><summary>Bagaimana cara memilih paket?</summary><p>Hitung akun Discord dan channel yang mau kamu kelola. Bandingkan dengan batas tiap paket di atas, lalu hubungi owner untuk mendapatkan key.</p></details>
+    <details><summary>Bagaimana cara memilih paket?</summary><p>Sebutkan jumlah akun Discord, channel, dan fitur yang ingin kamu pakai. Owner akan membantumu mencocokkannya dengan paket yang tersedia.</p></details>
     <details><summary>Kalau HP mati, jadwal tetap jalan?</summary><p>Ya, jadwal yang sudah kamu aktifkan diproses di server selama layanan berjalan dan akun Discord masih terhubung. Buka Log untuk mengecek pengiriman yang berhasil atau gagal.</p></details>
     <details><summary>Bisa pakai balasan DM berbeda tiap akun?</summary><p>Di Auto Reply, pilih akun, isi pesan balasan, tentukan jeda per pengirim, lalu aktifkan dan simpan pengaturannya untuk akun itu.</p></details>
   </section>
