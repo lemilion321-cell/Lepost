@@ -807,6 +807,7 @@ def get_stats(user: User = Depends(current_user), db: Session = Depends(get_db))
     return {
         "total_posts": total, "failed": failed, "posts_24h": posts_24h,
         "success_rate": rate,
+        "log_retention_days": 30,
         "active": sum(1 for q in qs if q.status == "active"),
         "scheduled": len(qs),
     }
@@ -1420,6 +1421,7 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
             "success_rate_7d": round(success_7d / total_7d * 100, 1) if total_7d else None,
             "daily_activity_30d": daily_activity,
             "analysis_window_days": 30,
+            "log_retention_days": 30,
         },
         "revenue": {
             "amount": None,

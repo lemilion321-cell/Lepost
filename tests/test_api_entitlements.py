@@ -520,6 +520,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["operations"]["posts_error_7d"], 1)
         self.assertEqual(result["operations"]["success_rate_7d"], 50.0)
         self.assertEqual(result["operations"]["analysis_window_days"], 30)
+        self.assertEqual(result["operations"]["log_retention_days"], 30)
         self.assertIsNone(result["revenue"]["amount"])
         self.assertIsNone(result["retention"]["rate"])
 

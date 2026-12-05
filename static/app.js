@@ -738,7 +738,7 @@ async function loadAdminAnalytics() {
         <p class="hint">${esc(r.retention?.reason || 'Belum tersedia.')}</p>
       </div>
       <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Aktivitas posting · 30 hari</p><span class="badge badge-adm">Rentang analisis ${esc(String(o.analysis_window_days ?? '—'))} hari</span></div>
+        <div class="row-top"><p class="acc-name">Aktivitas posting · 30 hari</p><span class="badge badge-adm">Retensi log ${esc(String(o.log_retention_days ?? '—'))} hari</span></div>
         <p class="hint">Setiap bar menunjukkan sukses / error. Angka hanya menghitung log yang masih tersimpan.</p>
         <div class="analytics-list">${activity || '<p class="hint">Belum ada aktivitas dalam periode ini.</p>'}</div>
       </div>`;
@@ -1466,12 +1466,13 @@ async function loadStats() {
     const s = await api('/stats');
     const on = (s.active || 0) > 0;
     setText('stat-total', s.total_posts ?? 0);
-    setText('stat-total-label', 'Total post sukses');
+    const retentionDays = s.log_retention_days ?? '—';
+    setText('stat-total-label', `Post sukses · ${retentionDays} hari`);
     setText('stat-sub-total', `+${s.posts_24h ?? 0} dalam 24 jam`);
     setText('stat-active', s.active ?? 0);
     setText('stat-sub-active', `dari ${s.scheduled ?? 0} query total`);
     setText('stat-failed', s.failed ?? 0);
-    setText('stat-failed-label', 'Total gagal');
+    setText('stat-failed-label', `Gagal · ${retentionDays} hari`);
     setText('stat-sub-failed', s.success_rate == null ? 'Belum ada data 7 hari' : `${100 - s.success_rate}% gagal dalam 7 hari terakhir`);
     setText('stat-accounts', state.accounts.length);
     setText('stat-sub-accounts', `${state.accounts.filter(a => a.proxy).length} pakai proxy`);
