@@ -1264,15 +1264,32 @@ button.pill { cursor: pointer; font: inherit; }
 }
 #view-login .feat-grid > li:last-child:nth-child(odd) { grid-column: auto; max-width: none; }
 
-.flight-art {
-  display: block; width: 100%; max-width: 500px; aspect-ratio: 3 / 1;
-  object-fit: cover; margin-top: 24px; border-radius: 14px;
+.posting-metrics {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 24px 0 0; max-width: 500px; padding: 18px 0;
+  background: linear-gradient(115deg, #30221c, #19171a 70%);
+  border: 1px solid #49362d; border-radius: 12px;
+}
+.posting-metrics div { display: flex; flex-direction: column; justify-content: end; padding-inline: clamp(9px, 2.7vw, 19px); }
+.posting-metrics div + div { border-left: 1px solid #48372f; }
+.posting-metrics dd { order: -1; margin: 0; color: #f3c3a0; font: 600 clamp(25px, 5vw, 36px)/1.1 var(--serif); white-space: nowrap; }
+.posting-metrics small { font-size: .54em; }
+.posting-metrics dt { margin-top: 8px; color: #d4c9c1; font-size: 12px; }
+@media (max-width: 600px) {
+  #view-login .feat-grid { grid-template-columns: 1fr; gap: 8px; }
+  #view-login .feat, #view-login .feat:first-child {
+    display: grid; grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-rows: auto auto; gap: 4px 14px; padding: 15px;
+  }
+  #view-login .feat .feat-ico { grid-column: 1; grid-row: 1 / 3; width: 36px; height: 36px; margin: 0; }
+  #view-login .feat h3, #view-login .feat:first-child h3 { grid-column: 2; font-size: 15px; line-height: 1.4; }
+  #view-login .feat p, #view-login .feat:first-child p { grid-column: 2; margin: 0; font-size: 13px; line-height: 1.55; }
 }
 .purchase-faq details { border-bottom: 1px solid var(--landing-line); }
 .purchase-faq summary { padding: 17px 0; cursor: pointer; color: var(--text); font-weight: 600; }
 .purchase-faq details p { color: var(--text2); line-height: 1.65; max-width: 65ch; margin: 0 0 18px; }
 @media (prefers-reduced-motion: no-preference) {
-  .flight-art { animation: landing-arrive .6s ease-out both; }
+  .posting-metrics { animation: landing-arrive .6s ease-out both; }
   #view-login .price-card { transition: transform .2s ease, border-color .2s ease; }
   @media (hover: hover) {
     #view-login .price-card:hover { transform: translateY(-3px); border-color: #92654c; }

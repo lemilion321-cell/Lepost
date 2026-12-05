@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=18">
+<link rel="stylesheet" href="/static/app.css?v=19">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -35,7 +35,11 @@
         <a class="btn btn-primary" href="#harga">Lihat paket <span aria-hidden="true">↗</span></a>
         <a class="btn" href="#auth-card">Masuk / Daftar</a>
       </div>
-      <img class="flight-art" src="/static/lepost-flight.webp" alt="" decoding="async">
+      <dl class="posting-metrics" aria-label="Auto Post dalam angka">
+        <div><dt>Jadwal server</dt><dd>24/7</dd></div>
+        <div><dt>Jeda minimum</dt><dd>1 <small>menit</small></dd></div>
+        <div><dt>Riwayat grafik</dt><dd>7 <small>hari</small></dd></div>
+      </dl>
     </div>
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
@@ -80,13 +84,13 @@
     <h2 class="land-h2">Dari jadwal posting sampai balasan DM.</h2>
     <p class="land-lead">Kelola pesan yang kamu kirim ke channel dan balasan untuk orang yang menghubungimu, langsung dari satu dashboard.</p>
     <ul class="feat-grid">
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Atur pesan dan channel tujuan sekali. Server menjalankan jadwalmu, jadi kamu bisa menutup dashboard setelah Auto Post aktif.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Pilih pesan dan channel tujuan. Setelah jadwal aktif, server tetap mengirim saat dashboard ditutup.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Jeda pengiriman</h3><p>Pilih jeda dari <strong>1 menit hingga 7 hari</strong> untuk setiap jadwal.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Tentukan akun yang akan bergantian mengirim pesan.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun &amp; Proxy</h3><p>Tambahkan beberapa akun dan atur proxy untuk tiap akun.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Siapkan balasan DM khusus untuk tiap akun. Kamu bisa mengatur kapan orang yang sama boleh menerima balasan lagi.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Pilih nama aktivitas, gambar, dan teks yang ingin kamu tampilkan di profil Discord.</p></li>
-      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Lihat kiriman yang berhasil atau gagal, lalu cek pola pengiriman lewat <strong>grafik 7 hari</strong>.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun &amp; Proxy</h3><p>Kelola banyak akun, masing-masing dengan proxy sendiri.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Tulis balasan DM per akun dan atur jeda per pengirim.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Tampilkan aktivitas, gambar, dan teks di profil Discord.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Cek status kiriman dan tren aktivitas dalam <strong>grafik 7 hari</strong>.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></span><h3>Tiket Bantuan</h3><p>Buat tiket dan lihat balasan admin langsung di dashboard.</p></li>
       <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Hitung mundur</h3><p>Lihat berapa lama lagi pesan berikutnya akan dikirim.</p></li>
     </ul>
