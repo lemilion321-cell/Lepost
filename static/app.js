@@ -3124,10 +3124,12 @@ async function loadRpcPage() {
   if (!tabs || !content) return;
   const accs = state.accounts;
   if (!accs.length) {
+    tabs.innerHTML = '';
+    _rpcAccId = null;
     content.innerHTML = '<p class="hint">Belum ada akun. Tambah akun dulu di menu Akun.</p>';
     return;
   }
-  if (!_rpcAccId) _rpcAccId = accs[0].id;
+  if (!accs.some(a => a.id === _rpcAccId)) _rpcAccId = accs[0].id;
   tabs.innerHTML = accs.map(a =>
     `<button type="button" data-rpc-tab="${a.id}" aria-pressed="${a.id === _rpcAccId}">${esc(a.label)}</button>`
   ).join('');
@@ -3188,7 +3190,7 @@ async function loadRpcPage() {
           <b>Pratinjau</b>
           <span class="badge ${rpc.enabled?'badge-ok':'badge-bad'}">${rpc.enabled?'Aktif':'Nonaktif'}</span>
         </div>
-        <div style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
+        <div id="rpc-preview" style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
           ${rpc.large_image?`<img src="${esc(rpc.large_image)}" style="width:60px;height:60px;border-radius:8px;object-fit:cover">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038"></div>'}
           <div>
             <p style="font-size:0.8em;color:#b0b4c1;margin:0">${rpc.type==1?'Streaming':rpc.type==2?'Listening to':rpc.type==3?'Watching':rpc.type==5?'Competing in':'Sedang bermain'}</p>
@@ -3199,7 +3201,7 @@ async function loadRpcPage() {
         </div>
       </div>
       <div style="display:flex;gap:8px;margin-top:16px"><button type="button" id="btn-save-rpc" class="btn btn-primary">Simpan dan aktifkan RPC</button><button type="button" id="btn-disable-rpc" class="btn btn-danger">Nonaktifkan</button></div>
-      <p class="hint" style="margin-top:8px">Tombol RPC tidak terlihat di profilmu sendiri, hanya oleh orang lain. Gambar dari URL didaftarkan otomatis lewat Application ID. Status online, idle, atau jangan ganggu diatur di menu Akun Discord, tombol Atur status.</p>
+      <p class="hint" style="margin-top:8px">Tombol RPC tidak terlihat di profilmu sendiri, hanya oleh orang lain. Gambar memerlukan dukungan dari Discord dan Application ID. Status online, idle, atau jangan ganggu diatur di menu Akun Discord, tombol Atur status.</p>
     </div>
   `;
   // Pratinjau realtime
@@ -3214,12 +3216,12 @@ async function loadRpcPage() {
     if (!preview) return;
     preview.innerHTML = `
       <div style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
-        ${img ? `<img src="${img}" style="width:60px;height:60px;border-radius:8px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038;flex-shrink:0"></div>'}
+        ${img ? `<img src="${esc(img)}" style="width:60px;height:60px;border-radius:8px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038;flex-shrink:0"></div>'}
         <div>
           <p style="font-size:0.8em;color:#b0b4c1;margin:0">${typeLabel}</p>
-          <p style="margin:2px 0;font-weight:600">${name}</p>
-          ${details ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${details}</p>` : ''}
-          ${state ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${state}</p>` : ''}
+          <p style="margin:2px 0;font-weight:600">${esc(name)}</p>
+          ${details ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(details)}</p>` : ''}
+          ${state ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(state)}</p>` : ''}
         </div>
       </div>`;
   }
@@ -3240,8 +3242,8 @@ async function loadRpcPage() {
   if (btnDis) btnDis.addEventListener('click', async () => {
     setBusy(btnDis, true);
     try {
-      await api(`/accounts/${_rpcAccId}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({enabled:false}) }) });
-      toast('RPC dinonaktifkan.');
+      await api(`/accounts/${_rpcAccId}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({ ...rpc, enabled: false }) }) });
+      toast('Pengaturan RPC dinonaktifkan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
       loadRpcPage();
     } catch(err) { toast(err.message, true); }
@@ -3277,7 +3279,7 @@ async function loadRpcPage() {
         method: 'PATCH',
         body: JSON.stringify({ rpc_json: JSON.stringify(rpcData) })
       });
-      toast('RPC disimpan dan diaktifkan.');
+      toast('Pengaturan RPC disimpan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
       loadRpcPage();
     } catch (err) {

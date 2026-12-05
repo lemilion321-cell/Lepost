@@ -1122,3 +1122,14 @@ button.pill { cursor: pointer; font: inherit; }
     line-height: 1.6;
   }
 }
+
+/* RPC account choices wrap inside the viewport on mobile. */
+.rpc-tabs { flex-wrap: wrap; }
+.rpc-tabs button {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
