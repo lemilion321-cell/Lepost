@@ -36,6 +36,7 @@ from app.api import (
     admin_patch_user,
     admin_monitoring_overview,
     admin_analytics_overview,
+    License,
     admin_user_logs,
     get_activity,
     get_stats,
