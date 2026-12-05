@@ -687,6 +687,66 @@ async function removeAdminStaff(userId) {
 }
 
 
+async function loadAdminAnalytics() {
+  const box = $('admin-analytics-box');
+  if (!box) return;
+  box.innerHTML = '<p class="hint">Memuat analytics...</p>';
+  try {
+    const r = await api('/admin/analytics/overview');
+    const c = r.customers || {}, l = r.licenses || {}, o = r.operations || {};
+    const cards = [
+      ['Pelanggan aktif', c.active ?? '—'],
+      ['Lisensi expired', c.expired ?? '—'],
+      ['Pelanggan suspend', c.suspended ?? '—'],
+      ['Tanpa lisensi', c.without_license ?? '—'],
+      ['Lisensi segera habis · 7 hari', c.expiring_7d ?? '—'],
+      ['Key tersedia', l.keys_available ?? '—'],
+      ['Key digunakan', l.keys_used ?? '—'],
+      ['Key redeem · 30 hari', l.keys_redeemed_30d ?? '—'],
+      ['Post sukses · 7 hari', o.posts_success_7d ?? '—'],
+      ['Post error · 7 hari', o.posts_error_7d ?? '—'],
+      ['Success rate · 7 hari', o.success_rate_7d == null ? 'Belum ada data' : `${o.success_rate_7d}%`],
+    ];
+    const days = Array.isArray(o.daily_activity_30d) ? o.daily_activity_30d : [];
+    const max = Math.max(1, ...days.map(day => Number(day.success || 0) + Number(day.error || 0)));
+    const activity = days.map(day => {
+      const success = Math.max(0, Number(day.success || 0));
+      const error = Math.max(0, Number(day.error || 0));
+      const successWidth = Math.min(100, success / max * 100);
+      const errorWidth = Math.min(100 - successWidth, error / max * 100);
+      return `<div class="analytics-day">
+        <span class="analytics-date">${esc(day.date)}</span>
+        <div class="analytics-bar" aria-label="${success} sukses, ${error} error">
+          <span class="analytics-success" style="width:${successWidth}%"></span>
+          <span class="analytics-error" style="width:${errorWidth}%"></span>
+        </div>
+        <span class="analytics-count">${success} / ${error}</span>
+      </div>`;
+    }).join('');
+    const revenue = r.revenue?.amount == null ? 'Belum tersedia' : String(r.revenue.amount);
+    const retention = r.retention?.rate == null ? 'Belum tersedia' : `${r.retention.rate}%`;
+    box.innerHTML = `
+      <div class="admin-stat-grid">
+        ${cards.map(([label, value]) => `<div class="admin-stat"><p class="admin-stat-n">${esc(String(value))}</p><p class="admin-stat-l">${esc(label)}</p></div>`).join('')}
+      </div>
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Pendapatan terverifikasi</p><span class="badge badge-adm">${esc(revenue)}</span></div>
+        <p class="hint">${esc(r.revenue?.reason || 'Belum ada sumber transaksi yang terverifikasi.')}</p>
+      </div>
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Retensi pelanggan</p><span class="badge badge-adm">${esc(retention)}</span></div>
+        <p class="hint">${esc(r.retention?.reason || 'Belum tersedia.')}</p>
+      </div>
+      <div class="acc-row col">
+        <div class="row-top"><p class="acc-name">Aktivitas posting · 30 hari</p><span class="badge badge-adm">Rentang analisis ${esc(String(o.analysis_window_days ?? '—'))} hari</span></div>
+        <p class="hint">Setiap bar menunjukkan sukses / error. Angka hanya menghitung log yang masih tersimpan.</p>
+        <div class="analytics-list">${activity || '<p class="hint">Belum ada aktivitas dalam periode ini.</p>'}</div>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = errorBlock('Analytics gagal dimuat', e.message);
+  }
+}
+
 async function loadAdminStats() {
   const box = $('admin-stats-box');
   try {
@@ -1405,14 +1465,13 @@ async function loadStats() {
   try {
     const s = await api('/stats');
     const on = (s.active || 0) > 0;
-    const retentionDays = s.log_retention_days ?? '—';
     setText('stat-total', s.total_posts ?? 0);
-    setText('stat-total-label', `Post sukses · ${retentionDays} hari`);
+    setText('stat-total-label', 'Total post sukses');
     setText('stat-sub-total', `+${s.posts_24h ?? 0} dalam 24 jam`);
     setText('stat-active', s.active ?? 0);
     setText('stat-sub-active', `dari ${s.scheduled ?? 0} query total`);
     setText('stat-failed', s.failed ?? 0);
-    setText('stat-failed-label', `Gagal · ${retentionDays} hari`);
+    setText('stat-failed-label', 'Total gagal');
     setText('stat-sub-failed', s.success_rate == null ? 'Belum ada data 7 hari' : `${100 - s.success_rate}% gagal dalam 7 hari terakhir`);
     setText('stat-accounts', state.accounts.length);
     setText('stat-sub-accounts', `${state.accounts.filter(a => a.proxy).length} pakai proxy`);
