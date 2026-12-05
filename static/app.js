@@ -3,7 +3,7 @@
    Perbaikan: /me, /public, /signup, /redeem, /admin/*, broadcast, grafik, undefined. */
 
 const API = '/api';
-const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'support', 'accounts', 'rpc', 'admin'];
+const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'support', 'accounts', 'rpc', 'auto-reply', 'admin'];
 const REFRESH_MS = 10000;
 
 const state = {
@@ -924,7 +924,7 @@ async function loadAdminKeys(resetPage = false) {
               <p class="acc-name key-code">${esc(k.key)}</p>
               <span class="badge ${k.used_by ? 'badge-bad' : 'badge-ok'}">${k.used_by ? 'Terpakai' : 'Tersedia'}</span>
             </div>
-            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
+            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_proxy ? ' · Proxy' : ''}${k.allow_rpc ? ' · Custom RPC' : ''}${k.allow_auto_reply ? ' · Auto Reply' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
             <div class="row-actions">
               <button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(k.key)}">Salin</button>
               ${k.used_by || k.used_at ? '' : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Batalkan key</button>`}
@@ -945,13 +945,17 @@ function changeAdminKeyPage(delta) {
 
 async function submitKey(e) {
   e.preventDefault();
+  if (typeof state.me?.allow_proxy !== 'boolean') return toast('Server perlu diperbarui sebelum membuat key dengan izin fitur.', true);
   const num = (id, d) => { const v = parseInt($(id).value, 10); return Number.isFinite(v) ? v : d; };
   const body = {
     days: num('key-days', 30), count: num('key-count', 1),
     max_accounts: num('key-acc', 1), max_queries: num('key-ch', 1),
     note: $('key-note').value.trim(),
     allow_bypass: $('key-bypass')?.checked ?? false,
-    allow_dashboard: $('key-dashboard')?.checked ?? false,
+    allow_dashboard: true,
+    allow_proxy: $('key-proxy').checked,
+    allow_rpc: $('key-rpc').checked,
+    allow_auto_reply: $('key-auto-reply').checked,
   };
   const btn = e.submitter || e.target.querySelector('[type=submit]');
   setBusy(btn, true);
@@ -1021,7 +1025,7 @@ async function loadAdminUsers(resetPage = false) {
           <p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.username)}"> `}${esc(u.username)} <span class="muted">#${esc(String(u.id))}</span></p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
-        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_dashboard ? ' · Dashboard' : ''}</p>
+        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_proxy ? ' · Proxy' : ''}${u.allow_rpc ? ' · Custom RPC' : ''}${u.allow_auto_reply ? ' · Auto Reply' : ''}</p>
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
           <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
@@ -1041,7 +1045,9 @@ async function loadAdminUsers(resetPage = false) {
         </div>
         <div class="two-col" style="margin-top:4px">
           <label class="label"><input type="checkbox" data-f="bypass" ${u.allow_bypass ? 'checked' : ''}> Allow Bypass</label>
-          <label class="label"><input type="checkbox" data-f="dashboard" ${u.allow_dashboard ? 'checked' : ''}> Allow Dashboard</label>
+          <label class="label"><input type="checkbox" data-f="proxy" ${u.allow_proxy ? 'checked' : ''}> Allow Proxy</label>
+          <label class="label"><input type="checkbox" data-f="rpc" ${u.allow_rpc ? 'checked' : ''}> Allow Custom RPC</label>
+          <label class="label"><input type="checkbox" data-f="auto_reply" ${u.allow_auto_reply ? 'checked' : ''}> Allow Auto Reply</label>
         </div>
         <div class="row-actions" style="margin-top:6px">
             <button type="button" class="btn btn-sm btn-primary" data-act="save-user" data-id="${u.id}">Simpan</button>
@@ -1070,6 +1076,7 @@ function updateAdminPager(prefix, page, pages, total) {
 
 
 async function saveUser(id, el) {
+  if (typeof state.me?.allow_proxy !== 'boolean') return toast('Server perlu diperbarui sebelum mengatur izin fitur.', true);
   const row = el.closest('[data-uid]');
   const v = f => row.querySelector(`[data-f="${f}"]`).value.trim();
   const body = {};
@@ -1078,12 +1085,16 @@ async function saveUser(id, el) {
   if (v('ch')   !== '') body.max_queries  = parseInt(v('ch'), 10);
   if (v('pw')   !== '') body.new_password  = v('pw');
   const chkBypass = row.querySelector('[data-f="bypass"]');
-  const chkDash = row.querySelector('[data-f="dashboard"]');
+
   // No-license users must not gain a perpetual license from default unchecked flags.
   // Include feature flags only for an existing license or when days are being added now.
   const licenseWillExist = row.dataset.hasLicense === 'true' || body.add_days !== undefined;
   if (licenseWillExist && chkBypass) body.allow_bypass = chkBypass.checked;
-  if (licenseWillExist && chkDash) body.allow_dashboard = chkDash.checked;
+  if (licenseWillExist) {
+    for (const feature of ['proxy', 'rpc', 'auto_reply']) {
+      body['allow_' + feature] = row.querySelector(`[data-f="${feature}"]`).checked;
+    }
+  }
   if (!Object.keys(body).length) return toast('Isi minimal satu kolom dulu.', true);
   setBusy(el, true);
   try {
@@ -1437,6 +1448,22 @@ function showTab(tab) {
     if (currentRoute() !== tab) history.replaceState(null, '', '/support');
     $('suspend-notice').hidden = false;
   }
+  const feature = { 'auto-reply': 'allow_auto_reply', rpc: 'allow_rpc' }[tab];
+  const locked = feature && !state.me?.is_admin && state.me?.[feature] === false;
+  const section = document.querySelector(`[data-view="${tab}"]`);
+  if (section && feature) {
+    let notice = section.querySelector('.feature-locked');
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.className = 'notice exp-banner feature-locked';
+      notice.innerHTML = '<p class="notice-title">Fitur terkunci</p><p class="notice-msg">Fitur ini belum termasuk paket kamu. Hubungi owner untuk upgrade atau masukkan key baru.</p><button type="button" class="btn btn-primary" data-act="open-lic">Upgrade paket</button>';
+      section.prepend(notice);
+    }
+    notice.hidden = !locked;
+    for (const child of section.children) {
+      if (child !== notice) child.hidden = !!locked;
+    }
+  }
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== tab; });
   const main = document.querySelector('main');
   if (main) main.style.visibility = 'visible';
@@ -1446,7 +1473,7 @@ function showTab(tab) {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (!state.me?.is_suspended) loadStats();
-  loadView(tab);
+  if (!locked) loadView(tab);
 }
 window.addEventListener('popstate', () => { const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t); });
 
@@ -1454,6 +1481,7 @@ function loadView(tab) {
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
   if (tab === 'logs') return loadLogs();
   if (tab === 'support') return loadSupportTickets();
+  if (tab === 'auto-reply') return loadAutoReply();
   if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
   if (tab === 'accounts') { loadAccounts().then(() => renderAccountList()); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
@@ -1462,7 +1490,7 @@ function loadView(tab) {
 function refreshNow() {
   // Jangan render ulang tab admin dari polling umum 10 detik.
   // Tab admin punya pemuatan sendiri; Monitoring juga punya timer khusus.
-  if (currentRoute() === 'admin') return;
+  if (currentRoute() === 'admin' || currentRoute() === 'auto-reply') return;
   if (!state.me?.is_suspended) loadStats();
   // Bug #8 fix: loadAccounts tidak dipanggil di refreshNow sehingga daftar akun
   // di state.accounts bisa stale kalau akun diedit dari tab lain atau token diganti.
@@ -2887,6 +2915,10 @@ async function boot() {
   if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
   try { state.me = await api('/me'); } catch { return; }
   renderMe();
+  if (!state.me.is_admin && state.me.allow_proxy === false) {
+    $('acc-proxy').disabled = true;
+    $('proxy-locked-note').hidden = false;
+  }
   if (currentRoute() === 'admin') setAdminTab(_activeAdminTab);
   if (!state.me.is_admin) {
     if (state.me.is_suspended) {
@@ -2899,21 +2931,10 @@ async function boot() {
       if (sec) sec.innerHTML =
         '<div class="notice exp-banner" style="margin:24px 16px;border-color:#f59e0b">' +
         '<p class="notice-title" style="color:#f59e0b">Fitur Terkunci</p>' +
-        '<p class="notice-msg">Fitur Bypass belum aktif. Hubungi owner untuk upgrade.</p>' +
+        '<p class="notice-msg">Fitur Bypass belum aktif. Hubungi owner untuk upgrade.</p><button type="button" class="btn btn-primary" data-act="open-lic">Upgrade paket</button>' +
         '</div>';
     }
-    // Dashboard stats: lock kalau tidak allow_dashboard
-    if (!state.me.allow_dashboard) {
-      const elStats = document.querySelector('.stats');
-      const elChart = document.querySelector('#chart')?.closest('.panel');
-      const lockHtml =
-        '<div class="notice exp-banner" style="margin:8px 0;border-color:#f59e0b">' +
-        '<p class="notice-title" style="color:#f59e0b">Fitur Terkunci</p>' +
-        '<p class="notice-msg">Statistik belum aktif. Hubungi owner untuk upgrade.</p>' +
-        '</div>';
-      if (elStats) elStats.innerHTML = lockHtml;
-      if (elChart) elChart.innerHTML = lockHtml;
-    }
+
   }
   if (state.me && state.me.expired) {
     const main = $('main');
@@ -3123,10 +3144,12 @@ async function loadRpcPage() {
   if (!tabs || !content) return;
   const accs = state.accounts;
   if (!accs.length) {
+    tabs.innerHTML = '';
+    _rpcAccId = null;
     content.innerHTML = '<p class="hint">Belum ada akun. Tambah akun dulu di menu Akun.</p>';
     return;
   }
-  if (!_rpcAccId) _rpcAccId = accs[0].id;
+  if (!accs.some(a => a.id === _rpcAccId)) _rpcAccId = accs[0].id;
   tabs.innerHTML = accs.map(a =>
     `<button type="button" data-rpc-tab="${a.id}" aria-pressed="${a.id === _rpcAccId}">${esc(a.label)}</button>`
   ).join('');
@@ -3187,7 +3210,7 @@ async function loadRpcPage() {
           <b>Pratinjau</b>
           <span class="badge ${rpc.enabled?'badge-ok':'badge-bad'}">${rpc.enabled?'Aktif':'Nonaktif'}</span>
         </div>
-        <div style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
+        <div id="rpc-preview" style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
           ${rpc.large_image?`<img src="${esc(rpc.large_image)}" style="width:60px;height:60px;border-radius:8px;object-fit:cover">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038"></div>'}
           <div>
             <p style="font-size:0.8em;color:#b0b4c1;margin:0">${rpc.type==1?'Streaming':rpc.type==2?'Listening to':rpc.type==3?'Watching':rpc.type==5?'Competing in':'Sedang bermain'}</p>
@@ -3198,7 +3221,7 @@ async function loadRpcPage() {
         </div>
       </div>
       <div style="display:flex;gap:8px;margin-top:16px"><button type="button" id="btn-save-rpc" class="btn btn-primary">Simpan dan aktifkan RPC</button><button type="button" id="btn-disable-rpc" class="btn btn-danger">Nonaktifkan</button></div>
-      <p class="hint" style="margin-top:8px">Tombol RPC tidak terlihat di profilmu sendiri, hanya oleh orang lain. Gambar dari URL didaftarkan otomatis lewat Application ID. Status online, idle, atau jangan ganggu diatur di menu Akun Discord, tombol Atur status.</p>
+      <p class="hint" style="margin-top:8px">Tombol RPC tidak terlihat di profilmu sendiri, hanya oleh orang lain. Gambar memerlukan dukungan dari Discord dan Application ID. Status online, idle, atau jangan ganggu diatur di menu Akun Discord, tombol Atur status.</p>
     </div>
   `;
   // Pratinjau realtime
@@ -3213,12 +3236,12 @@ async function loadRpcPage() {
     if (!preview) return;
     preview.innerHTML = `
       <div style="background:#1e2029;border-radius:8px;padding:12px;display:flex;gap:12px;align-items:center">
-        ${img ? `<img src="${img}" style="width:60px;height:60px;border-radius:8px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038;flex-shrink:0"></div>'}
+        ${img ? `<img src="${esc(img)}" style="width:60px;height:60px;border-radius:8px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038;flex-shrink:0"></div>'}
         <div>
           <p style="font-size:0.8em;color:#b0b4c1;margin:0">${typeLabel}</p>
-          <p style="margin:2px 0;font-weight:600">${name}</p>
-          ${details ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${details}</p>` : ''}
-          ${state ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${state}</p>` : ''}
+          <p style="margin:2px 0;font-weight:600">${esc(name)}</p>
+          ${details ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(details)}</p>` : ''}
+          ${state ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(state)}</p>` : ''}
         </div>
       </div>`;
   }
@@ -3239,8 +3262,8 @@ async function loadRpcPage() {
   if (btnDis) btnDis.addEventListener('click', async () => {
     setBusy(btnDis, true);
     try {
-      await api(`/accounts/${_rpcAccId}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({enabled:false}) }) });
-      toast('RPC dinonaktifkan.');
+      await api(`/accounts/${_rpcAccId}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({ ...rpc, enabled: false }) }) });
+      toast('Pengaturan RPC dinonaktifkan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
       loadRpcPage();
     } catch(err) { toast(err.message, true); }
@@ -3276,7 +3299,7 @@ async function loadRpcPage() {
         method: 'PATCH',
         body: JSON.stringify({ rpc_json: JSON.stringify(rpcData) })
       });
-      toast('RPC disimpan dan diaktifkan.');
+      toast('Pengaturan RPC disimpan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
       loadRpcPage();
     } catch (err) {
@@ -3284,5 +3307,87 @@ async function loadRpcPage() {
     } finally {
       setBusy(btn, false);
     }
+  });
+}
+
+async function loadAutoReply() {
+  const select = $('reply-account');
+  const current = select.value;
+  try {
+    const accounts = await api('/accounts');
+    setSelect(select, accounts.map(a => [a.id, a.label + ' (@' + (a.dc_user || '?') + ')']), 'Pilih akun');
+    if (accounts.some(a => String(a.id) === current)) select.value = current;
+    await loadAutoReplySettings();
+  } catch (e) { $('reply-status').textContent = e.message; }
+}
+
+let replyLoadId = 0;
+async function loadAutoReplySettings() {
+  const id = $('reply-account').value;
+  const requestId = ++replyLoadId;
+  $('reply-message').value = '';
+  $('reply-cooldown').value = 300;
+  $('reply-enabled').checked = false;
+  $('reply-status').textContent = '';
+  if (!id) return;
+  try {
+    const result = await api('/accounts/' + encodeURIComponent(id) + '/auto-reply');
+    if (requestId !== replyLoadId) return;
+    $('reply-message').value = result.message;
+    $('reply-cooldown').value = result.cooldown_seconds;
+    $('reply-enabled').checked = result.enabled;
+  } catch (e) { if (requestId === replyLoadId) $('reply-status').textContent = e.message; }
+}
+
+async function saveAutoReply(event) {
+  event.preventDefault();
+  const id = $('reply-account').value;
+  if (!id) return;
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    await api('/accounts/' + encodeURIComponent(id) + '/auto-reply', {
+      method: 'PUT',
+      body: JSON.stringify({enabled: $('reply-enabled').checked,
+        message: $('reply-message').value, cooldown_seconds: Number($('reply-cooldown').value)})
+    });
+    $('reply-status').textContent = 'Pengaturan tersimpan. Status koneksi belum terkonfirmasi.';
+  } catch (e) { $('reply-status').textContent = e.message; }
+  finally { if (button) button.disabled = false; }
+}
+
+const landingMenu = document.querySelector('.land-menu');
+if (landingMenu) {
+  landingMenu.querySelectorAll('nav a').forEach(link => {
+    link.addEventListener('click', () => { landingMenu.open = false; });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && landingMenu.open) {
+      landingMenu.open = false;
+      landingMenu.querySelector('summary').focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (landingMenu.open && !landingMenu.contains(event.target)) landingMenu.open = false;
+  });
+}
+
+const keyPreset = document.getElementById('key-preset');
+if (keyPreset) {
+  const presets = {
+    starter: { days: 7, accounts: 2, queries: 20, bypass: false, proxy: false, rpc: false, reply: false },
+    pro: { days: 30, accounts: 5, queries: 75, bypass: true, proxy: true, rpc: true, reply: false },
+    business: { days: 30, accounts: 15, queries: 150, bypass: true, proxy: true, rpc: true, reply: true },
+  };
+  keyPreset.addEventListener('change', () => {
+    const preset = presets[keyPreset.value];
+    if (!preset) return;
+    document.getElementById('key-days').value = preset.days;
+    document.getElementById('key-acc').value = preset.accounts;
+    document.getElementById('key-ch').value = preset.queries;
+    document.getElementById('key-bypass').checked = preset.bypass;
+    document.getElementById('key-proxy').checked = preset.proxy;
+    document.getElementById('key-rpc').checked = preset.rpc;
+    document.getElementById('key-auto-reply').checked = preset.reply;
   });
 }

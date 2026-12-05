@@ -190,6 +190,26 @@ class UserLicense(Base):
     max_queries: Mapped[int] = mapped_column(Integer, default=5)
     allow_bypass: Mapped[bool] = mapped_column(Boolean, default=False)
     allow_dashboard: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_proxy: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_rpc: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_auto_reply: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+def effective_account_proxy(db, account: Account) -> str:
+    """Use the stored proxy only while the owner has access to that feature."""
+    if not account.proxy:
+        return ""
+    owner = db.get(User, account.owner_id)
+    if not owner or owner.is_suspended:
+        return ""
+    if owner.is_admin:
+        return account.proxy
+    license_row = db.query(UserLicense).filter_by(user_id=account.owner_id).first()
+    if not license_row or not license_row.allow_proxy:
+        return ""
+    if license_row.expires_at and license_row.expires_at <= utcnow():
+        return ""
+    return account.proxy
 
 
 def _migrate():
@@ -231,6 +251,15 @@ def _migrate():
             elif "max_queries" not in cols:
                 con.execute(text("ALTER TABLE user_licenses ADD COLUMN max_queries INTEGER NOT NULL DEFAULT 5"))
 
+
+    # Preserve access for licenses issued before feature permissions existed.
+    for table in ("licenses", "user_licenses"):
+        if table in insp.get_table_names():
+            cols = {c["name"] for c in insp.get_columns(table)}
+            with engine.begin() as con:
+                for feature in ("allow_proxy", "allow_rpc", "allow_auto_reply"):
+                    if feature not in cols:
+                        con.execute(text(f"ALTER TABLE {table} ADD COLUMN {feature} BOOLEAN NOT NULL DEFAULT TRUE"))
 
     if "accounts" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("accounts")}

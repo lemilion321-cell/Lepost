@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=11">
+<link rel="preload" href="/static/lepost-logo.png" as="image">
+<link rel="stylesheet" href="/static/app.css?v=32">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -18,29 +19,42 @@
 <div id="view-login" hidden>
   <header class="land-top">
     <div class="land-brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
-      </span>
+      <span class="brand-mark" aria-hidden="true"></span>
       LePost
     </div>
-    <a class="btn btn-sm" href="https://wa.me/6282186928854">Hubungi Owner</a>
+    <div class="land-header-actions">
+      <a class="btn btn-sm" href="#kontak">Hubungi Owner</a>
+      <details class="land-menu">
+        <summary aria-label="Menu navigasi"><span aria-hidden="true">☰</span></summary>
+        <nav aria-label="Navigasi halaman">
+          <a href="#fitur">Fitur <span aria-hidden="true">›</span></a>
+          <a href="#cara-mulai">Cara mulai <span aria-hidden="true">›</span></a>
+          <a href="#harga">Paket <span aria-hidden="true">›</span></a>
+          <a href="#faq">Pertanyaan umum <span aria-hidden="true">›</span></a>
+          <a href="#kontak">Kontak <span aria-hidden="true">›</span></a>
+        </nav>
+      </details>
+    </div>
   </header>
 
   <section class="land-hero">
     <div class="land-copy">
       <p class="eyebrow">Jasa Auto Post Discord</p>
       <h1 class="land-h1">Posting jalan sendiri, <em>24 jam non-stop.</em></h1>
-      <p class="land-lead">LePost bantu kamu promosi di banyak channel Discord secara otomatis. Atur sekali, biarkan jalan terus tanpa perlu ditungguin.</p>
+      <p class="land-lead">Tulis pesan promosi, pilih channel Discord, lalu tentukan jedanya. LePost mengirim sesuai jadwal selama layanan dan akunmu aktif, bahkan saat HP kamu mati.</p>
       <div class="land-cta">
-        <a class="btn btn-primary" href="#auth-card">Masuk / Daftar</a>
-        <a class="btn" href="#fitur">Lihat fitur</a>
+        <a class="btn btn-primary" href="#harga">Lihat paket <span aria-hidden="true">↗</span></a>
+        <a class="btn" href="#auth-card">Masuk / Daftar <span aria-hidden="true">→</span></a>
       </div>
-      <div class="hero-stats">
-        <div class="hstat"><div class="hstat-top"><span class="hstat-n" data-target="24">0</span><span class="hstat-unit">jam</span></div><span class="hstat-label">non-stop</span></div>
-      </div>
+      <ol class="posting-flow" aria-label="Cara kerja LePost">
+        <li><span class="flow-icon" aria-hidden="true">✎</span><span>Tulis pesan</span></li>
+        <li><span class="flow-icon" aria-hidden="true">◷</span><span>Atur jadwal</span></li>
+        <li><span class="flow-icon" aria-hidden="true">✓</span><span>Pantau hasil</span></li>
+      </ol>
     </div>
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
+      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Sudah punya akun? Masuk untuk melihat jadwalmu. Pengguna baru bisa daftar dengan key dari owner.</p></div>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
         <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
         <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
@@ -72,45 +86,69 @@
         </div>
         <p id="signup-err" class="notice-inline" role="alert" hidden></p>
         <button id="signup-btn" type="submit" class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
-        <p class="hint">Belum punya key? Hubungi owner di bagian bawah halaman.</p>
+        <p class="hint">Belum punya key? <a href="#harga">Pilih paket dulu.</a></p>
       </form>
     </div>
   </section>
 
   <section id="fitur" class="land-sec">
-    <h2 class="land-h2">Fitur LePost</h2>
+    <h2 class="land-h2">Dari jadwal posting sampai balasan DM.</h2>
+    <p class="land-lead">Kelola pesan yang kamu kirim ke channel dan balasan untuk orang yang menghubungimu, langsung dari satu dashboard.</p>
     <ul class="feat-grid">
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Posting otomatis ke channel Discord non-stop, jalan di server jadi ga perlu buka HP atau PC.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Delay Fleksibel</h3><p>Atur jeda antar post per channel, dari 1 menit sampai 7 hari.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Gabungkan beberapa akun buat gilir posting di channel yang kena slowmode.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun + Proxy</h3><p>Kelola banyak akun Discord sekaligus. Tiap akun bisa pakai proxy sendiri.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Pantau total post, tingkat sukses, grafik 7 hari, dan log lengkap.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Countdown Timer</h3><p>Lihat hitungan mundur ke post berikutnya di tiap channel secara real-time.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Pilih pesan dan channel tujuan. Setelah jadwal aktif, server tetap mengirim saat dashboard ditutup.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Jeda pengiriman</h3><p>Tentukan jarak antar pengiriman dari <strong>1 menit hingga 7 hari</strong> untuk setiap jadwal.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Atur beberapa akun untuk bergantian mengirim pesan sesuai konfigurasi.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun &amp; Proxy</h3><p>Kelola beberapa akun Discord dari satu dashboard. Setiap akun bisa memakai proxy sendiri.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg></span><h3>Auto Reply</h3><p>Pilih akun dan tulis balasan untuk DM masuk. Atur jeda sebelum pengirim yang sama mendapat balasan lagi.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Custom RPC</h3><p>Atur aktivitas, gambar, dan teks yang ditampilkan pada profil Discord.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Lihat kiriman yang berhasil atau gagal dan pantau aktivitas melalui <strong>grafik 7 hari</strong>.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></span><h3>Tiket Bantuan</h3><p>Kirim pertanyaan atau laporkan kendala lewat tiket, lalu baca balasan admin di dashboard.</p></li>
+      <li class="feat"><span class="feat-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Hitung mundur</h3><p>Pantau waktu tersisa sebelum pesan berikutnya dikirim pada setiap jadwal.</p></li>
     </ul>
+  </section>
+
+  <section class="land-sec dashboard-showcase">
+    <h2 class="land-h2">Pantau semuanya dari dashboard.</h2>
+    <p class="land-lead">Lihat status jadwal, akun, dan hasil pengiriman di satu tempat.</p>
+    <figure>
+      <img src="/static/dashboard-preview.webp?v=3" alt="Contoh dashboard LePost dengan ringkasan akun, jadwal, dan aktivitas" loading="lazy" width="1008" height="625">
+      <figcaption>Contoh tampilan dengan data simulasi</figcaption>
+    </figure>
   </section>
 
   <section id="harga" class="land-sec land-pricing">
-    <h2 class="land-h2">Pilih Paket</h2>
-    <p class="land-lead">Harga transparan, tinggal pilih sesuai kebutuhan kamu.</p>
+    <h2 class="land-h2">Pilih paket LePost.</h2>
+    <p class="land-lead">Bandingkan jumlah akun, jadwal posting, dan masa aktif setiap paket. Hubungi owner untuk memastikan harga dan fitur terbaru sebelum memesan key.</p>
     <ul class="price-grid">
-      <li class="price-card"><p class="price-name">Starter</p><p class="price-amt"><span class="price-cur">Rp</span>8<span class="price-k">rb</span><span class="price-per">/minggu</span></p><ul class="price-feat"><li>2 akun Discord</li><li>15 channel</li><li>Delay fleksibel</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854">Pilih paket</a></li>
-      <li class="price-card price-card-pop"><p class="price-badge">Paling laris</p><p class="price-name">Pro</p><p class="price-amt"><span class="price-cur">Rp</span>25<span class="price-k">rb</span><span class="price-per">/bulan</span></p><ul class="price-feat"><li>8 akun Discord</li><li>150channel</li><li>Mode Bypass</li><li>Dashboard &amp; export CSV</li></ul><a class="btn btn-primary btn-block" href="https://wa.me/6282186928854">Pilih paket</a></li>
-      <li class="price-card"><p class="price-name">Agency</p><p class="price-amt"><span class="price-cur">Rp</span>85<span class="price-k">rb</span><span class="price-per">/3  bulan</span></p><ul class="price-feat"><li>30 akun discord</li><li>300 channel</li><li>Mode Bypas</li><li>Dashboard &amp; export CSV</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854">Pilih paket</a></li>
+      <li class="price-card"><p class="price-name">Starter</p><p class="price-description">Untuk mencoba dan mulai menjadwalkan posting.</p><p class="price-amt"><span class="price-cur">Rp</span>10<span class="price-k">rb</span><span class="price-per">/7 hari</span></p><ul class="price-feat"><li><strong>2 akun Discord</strong></li><li><strong>20 jadwal posting</strong></li><li><strong>Auto Post</strong></li><li><strong>Jeda pengiriman fleksibel</strong></li><li><strong>Dashboard</strong></li><li><strong>Log pengiriman</strong></li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Starter%20LePost.">Tanya paket Starter</a></li>
+      <li class="price-card price-card-pop"><p class="price-name">Pro</p><p class="price-description">Untuk mengelola lebih banyak akun dan jadwal.</p><p class="price-amt"><span class="price-cur">Rp</span>30<span class="price-k">rb</span><span class="price-per">/30 hari</span></p><ul class="price-feat"><li><strong>5 akun Discord</strong></li><li><strong>75 jadwal posting</strong></li><li><strong>Auto Post</strong></li><li><strong>Mode Bypass</strong></li><li><strong>Proxy per akun</strong></li><li><strong>Custom RPC</strong></li><li><strong>Dashboard</strong></li><li><strong>Log pengiriman</strong></li></ul><a class="btn btn-primary btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Pro%20LePost.">Tanya paket Pro</a></li>
+      <li class="price-card"><p class="price-name">Business</p><p class="price-description">Untuk kebutuhan pengelolaan yang lebih luas.</p><p class="price-amt"><span class="price-cur">Rp</span>75<span class="price-k">rb</span><span class="price-per">/30 hari</span></p><ul class="price-feat"><li><strong>15 akun Discord</strong></li><li><strong>150 jadwal posting</strong></li><li><strong>Auto Post</strong></li><li><strong>Mode Bypass</strong></li><li><strong>Proxy per akun</strong></li><li><strong>Custom RPC</strong></li><li><strong>Dashboard</strong></li><li><strong>Log pengiriman</strong></li><li><strong>Auto Reply untuk DM Discord</strong></li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854?text=Halo%2C%20saya%20tertarik%20paket%20Business%20LePost.">Tanya paket Business</a></li>
     </ul>
+    <div class="plan-upgrade"><h3>Butuh kapasitas lebih?</h3><p>Perpanjang masa aktif atau tanyakan upgrade fitur, jumlah akun, dan jadwal untuk channel ke owner.</p><a href="https://wa.me/6282186928854?text=Halo%2C%20saya%20ingin%20bertanya%20tentang%20perpanjangan%20atau%20upgrade%20paket%20LePost.">Tanya perpanjangan &amp; upgrade <span aria-hidden="true">→</span></a></div>
   </section>
 
-  <section class="land-sec">
-    <h2 class="land-h2">Cara mulai</h2>
+  <section id="cara-mulai" class="land-sec">
+    <h2 class="land-h2">Mulai jadwal pertamamu</h2>
     <ol class="steps">
-      <li class="step"><span class="step-n">1</span><div><h3>Beli key</h3><p>Hubungi owner, pilih paket durasi dan jumlah akun / channel.</p></div></li>
-      <li class="step"><span class="step-n">2</span><div><h3>Daftar</h3><p>Isi username, password, dan key kamu di form daftar.</p></div></li>
-      <li class="step"><span class="step-n">3</span><div><h3>Tambah akun &amp; jalanin</h3><p>Masukkan akun Discord, pilih channel, atur delay, lalu start.</p></div></li>
+      <li class="step"><span class="step-n">1</span><div><h3>Pesan key</h3><p>Pilih paket, lalu hubungi owner lewat WhatsApp untuk membeli key aktivasi.</p></div></li>
+      <li class="step"><span class="step-n">2</span><div><h3>Aktifkan akun LePost</h3><p>Buka “Daftar pakai key”, buat username dan password, lalu masukkan key dari owner.</p></div></li>
+      <li class="step"><span class="step-n">3</span><div><h3>Jalankan Auto Post</h3><p>Tambahkan akun Discord, pilih channel, tulis pesan, lalu atur jeda dan mulai pengiriman.</p></div></li>
     </ol>
+  </section>
+
+  <section id="faq" class="land-sec purchase-faq" aria-labelledby="faq-title">
+    <h2 id="faq-title" class="land-h2">Sebelum pilih paket</h2>
+    <details><summary>Bagaimana cara mendapatkan key setelah membeli?</summary><p>Hubungi owner lewat kontak di bawah untuk memesan key dan menanyakan cara pengirimannya. Setelah mendapat key, gunakan tab “Daftar pakai key” untuk membuat akun.</p></details>
+    <details><summary>Bagaimana cara memperpanjang paket?</summary><p>Hubungi owner sebelum masa aktif habis untuk menanyakan paket dan langkah perpanjangan yang tersedia.</p></details>
+    <details><summary>Kalau ada kendala, hubungi siapa?</summary><p>Hubungi owner lewat WhatsApp, Telegram, atau Discord di bawah. Kamu juga bisa membuat tiket bantuan dari dashboard.</p></details>
+    <details><summary>Bagaimana cara memilih paket?</summary><p>Hitung akun Discord dan channel yang mau kamu kelola. Bandingkan dengan batas tiap paket di atas, lalu hubungi owner untuk mendapatkan key.</p></details>
+    <details><summary>Kalau HP mati, jadwal tetap jalan?</summary><p>Ya, jadwal yang sudah kamu aktifkan diproses di server selama layanan berjalan dan akun Discord masih terhubung. Buka Log untuk mengecek pengiriman yang berhasil atau gagal.</p></details>
+    <details><summary>Bisa pakai balasan DM berbeda tiap akun?</summary><p>Di Auto Reply, pilih akun, isi pesan balasan, tentukan jeda per pengirim, lalu aktifkan dan simpan pengaturannya untuk akun itu.</p></details>
   </section>
 
   <section id="kontak" class="land-sec land-contact">
     <h2 class="land-h2">Hubungi Owner</h2>
-    <p class="land-lead">Mau beli key, tanya paket, atau ada kendala? Chat langsung aja.</p>
+    <p class="land-lead">Kirim jumlah akun dan jadwal yang ingin kamu kelola. Owner bisa membantumu memilih paket dan mendapatkan key.</p>
     <div class="contact-list contact-static">
       <a class="contact-item contact-item-whatsapp" href="https://wa.me/6282186928854" target="_blank" rel="noopener">
         <span class="contact-platform-icon" style="--platform-color:#25D366" aria-hidden="true"><svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.129.558 4.126 1.533 5.857L.057 23.857a.5.5 0 0 0 .619.633l6.19-1.63A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.861 0-3.609-.5-5.112-1.374l-.363-.214-3.76.991 1.009-3.68-.234-.381A9.943 9.943 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg></span>
@@ -161,13 +199,14 @@
         <li id="nav-admin" hidden><a href="/admin" data-tab="admin" class="sidebar-item sidebar-item--admin"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Admin</span></a></li>
         <li id="nav-admin-divider" class="sidebar-divider" hidden></li>
         <li><a href="/dashboard" data-tab="dashboard" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Dashboard</span></a></li>
+        <li><a href="/accounts" data-tab="accounts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Akun</span></a></li>
         <li><a href="/posts" data-tab="posts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg><span>Auto Post</span></a></li>
         <li><a href="/bypass" data-tab="bypass" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg><span>Bypass</span></a></li>
+        <li><a href="/auto-reply" data-tab="auto-reply" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg><span>Auto Reply</span></a></li>
+        <li><a href="/rpc" data-tab="rpc" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Custom RPC</span></a></li>
+        <li class="sidebar-divider"></li>
         <li><a href="/logs" data-tab="logs" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Log</span></a></li>
         <li><a href="/support" data-tab="support" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg><span>Tiket Bantuan</span></a></li>
-        <li class="sidebar-divider"></li>
-        <li><a href="/accounts" data-tab="accounts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Akun</span></a></li>
-        <li><a href="/rpc" data-tab="rpc" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Custom RPC</span></a></li>
       </ul>
     </nav>
     <div class="sidebar-footer">
@@ -314,9 +353,21 @@
       </div>
       <div id="acc-list" class="acc-list"></div>
     </section>
+    <section data-view="auto-reply" aria-labelledby="auto-reply-title" hidden>
+      <div class="page-head"><h1 id="auto-reply-title" class="page-title">Auto Reply</h1></div>
+      <p class="hint">Balas DM masuk otomatis untuk akun yang dipilih.</p>
+      <form class="acc-form" onsubmit="saveAutoReply(event)">
+        <div class="field"><label class="label" for="reply-account">Akun Discord</label><select class="input" id="reply-account" required onchange="loadAutoReplySettings()"></select></div>
+        <div class="field"><label class="label" for="reply-message">Pesan balasan</label><textarea class="textarea" id="reply-message" rows="5" maxlength="2000"></textarea></div>
+        <div class="field"><label class="label" for="reply-cooldown">Jeda per pengirim (detik)</label><input class="input" id="reply-cooldown" type="number" min="30" max="86400" value="300" required></div>
+        <label class="label"><input type="checkbox" id="reply-enabled"> Aktifkan Auto Reply</label>
+        <p id="reply-status" class="hint" role="status"></p>
+        <button class="btn btn-primary" type="submit">Simpan</button>
+      </form>
+    </section>
     <section data-view="rpc" aria-labelledby="rpc-title" hidden>
       <div class="page-head"><h1 id="rpc-title" class="page-title">Custom RPC</h1></div>
-      <div id="rpc-tabs" class="seg" role="group" style="margin-bottom:16px"></div>
+      <div id="rpc-tabs" class="seg rpc-tabs" role="group" aria-label="Pilih akun untuk RPC" style="margin-bottom:16px"></div>
       <div id="rpc-content"></div>
     </section>
     <section data-view="admin" aria-labelledby="admin-title" hidden>
@@ -336,16 +387,19 @@
         <form id="form-key" class="acc-form" style="border-top:0;padding-top:0">
           <h3>Buat key baru</h3>
           <div class="two-col">
+            <div class="field"><label class="label" for="key-preset">Paket key</label><select class="input" id="key-preset"><option value="">Atur sendiri</option><option value="starter">Starter · 7 hari</option><option value="pro">Pro · 30 hari</option><option value="business">Business · 30 hari</option></select></div>
             <div class="field"><label class="label" for="key-days">Durasi (hari)</label><input id="key-days" class="input" type="number" min="1" max="3650" value="30" inputmode="numeric"></div>
             <div class="field"><label class="label" for="key-count">Jumlah key</label><input id="key-count" class="input" type="number" min="1" max="100" value="1" inputmode="numeric"></div>
             <div class="field"><label class="label" for="key-acc">Limit akun</label><input id="key-acc" class="input" type="number" min="0" value="1" inputmode="numeric"></div>
-            <div class="field"><label class="label" for="key-ch">Limit channel</label><input id="key-ch" class="input" type="number" min="0" value="5" inputmode="numeric"></div>
+            <div class="field"><label class="label" for="key-ch">Limit query / jadwal</label><input id="key-ch" class="input" type="number" min="0" value="5" inputmode="numeric"></div>
           </div>
           <div class="field"><label class="label" for="key-note">Catatan (opsional)</label><input id="key-note" class="input" maxlength="64" autocomplete="off"></div>
           <p class="hint">Isi 0 di limit = tanpa batas.</p>
           <div class="two-col">
             <div class="field"><label class="label"><input type="checkbox" id="key-bypass"> Allow Bypass</label></div>
-            <div class="field"><label class="label"><input type="checkbox" id="key-dashboard"> Allow Dashboard</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-proxy"> Allow Proxy</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-rpc"> Allow Custom RPC</label></div>
+            <div class="field"><label class="label"><input type="checkbox" id="key-auto-reply"> Allow Auto Reply</label></div>
           </div>
           <button type="submit" class="btn btn-primary btn-block">Generate Key</button>
         </form>
@@ -658,7 +712,7 @@
           <input id="acc-token" class="input" type="password" autocomplete="off" placeholder="Token akun">
           <p id="acc-token-status" style="font-size:12px;margin-top:4px;min-height:16px"></p>
         </div>
-        <div class="field"><label class="label" for="acc-proxy">Proxy (opsional)</label><input id="acc-proxy" class="input" autocomplete="off" placeholder="socks5://user:pass@host:port"></div>
+        <div class="field"><label class="label" for="acc-proxy">Proxy (opsional)</label><input id="acc-proxy" class="input" autocomplete="off" placeholder="socks5://user:pass@host:port"><p id="proxy-locked-note" class="hint" hidden>Proxy belum termasuk paket. <button type="button" class="btn btn-sm" data-act="open-lic">Upgrade paket</button></p></div>
         <div style="display:flex;gap:8px;margin-top:8px">
           <button type="button" class="btn btn-block" onclick="closeDialog('dlg-add-acc')">Batal</button>
           <button type="submit" class="btn btn-primary btn-block">Simpan Akun</button>
@@ -667,6 +721,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=41"></script>
+  <script src="/static/app.js?v=45"></script>
 </body>
 </html>
