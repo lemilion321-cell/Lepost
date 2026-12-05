@@ -1352,3 +1352,15 @@ button.pill { cursor: pointer; font: inherit; }
   padding-inline: 8px;
   text-align: center;
 }
+
+#view-login .land-cta {
+  width: min(100%, 350px);
+}
+#view-login .land-cta .btn {
+  min-height: 44px;
+  font-size: 13px;
+}
+@media (max-width: 759px) {
+  #view-login .land-cta { margin-inline: auto; }
+  #view-login .posting-flow { margin-inline: auto; }
+}
