@@ -1327,3 +1327,10 @@ button.pill { cursor: pointer; font: inherit; }
   0%, 100% { box-shadow: 0 0 0 0 rgba(223, 151, 104, 0); }
   50% { box-shadow: 0 0 14px 2px rgba(223, 151, 104, .18); }
 }
+
+#view-login .dashboard-showcase figure { margin: 24px 0 0; }
+#view-login .dashboard-showcase img { display: block; width: 100%; height: auto; border: 1px solid #403432; border-radius: 14px; }
+#view-login .dashboard-showcase figcaption { color: #bbb3b0; font-size: 12px; margin-top: 9px; }
+@media (max-width: 600px) {
+  #view-login .feat p, #view-login .feat:first-child p { font-size: 14px; line-height: 1.6; }
+}
