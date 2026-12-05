@@ -382,6 +382,7 @@ async function copyText(t) {
 let _activeAdminTab = 'keys';
 let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
+let _adminAnalyticsLoading = false;
 let _adminUserPage = 1, _adminUserPages = 1;
 let _adminKeyPage = 1, _adminKeyPages = 1;
 function setAdminTab(tab) {
@@ -689,8 +690,9 @@ async function removeAdminStaff(userId) {
 
 async function loadAdminAnalytics() {
   const box = $('admin-analytics-box');
-  if (!box) return;
-  box.innerHTML = '<p class="hint">Memuat analytics...</p>';
+  if (!box || _adminAnalyticsLoading) return;
+  _adminAnalyticsLoading = true;
+  if (!box.dataset.loaded) box.innerHTML = '<p class="hint">Memuat analytics...</p>';
   try {
     const r = await api('/admin/analytics/overview');
     const c = r.customers || {}, l = r.licenses || {}, o = r.operations || {};
@@ -742,8 +744,12 @@ async function loadAdminAnalytics() {
         <p class="hint">Setiap bar menunjukkan sukses / error. Angka hanya menghitung log yang masih tersimpan.</p>
         <div class="analytics-list">${activity || '<p class="hint">Belum ada aktivitas dalam periode ini.</p>'}</div>
       </div>`;
+    box.dataset.loaded = 'true';
   } catch (e) {
-    box.innerHTML = errorBlock('Analytics gagal dimuat', e.message);
+    if (!box.dataset.loaded) box.innerHTML = errorBlock('Analytics gagal dimuat', e.message);
+    else toast('Pembaruan analytics gagal: ' + e.message, true);
+  } finally {
+    _adminAnalyticsLoading = false;
   }
 }
 
@@ -1428,6 +1434,9 @@ function loadView(tab) {
   return loadQueries();
 }
 function refreshNow() {
+  // Jangan render ulang tab admin dari polling umum 10 detik.
+  // Tab admin punya pemuatan sendiri; Monitoring juga punya timer khusus.
+  if (currentRoute() === 'admin') return;
   if (!state.me?.is_suspended) loadStats();
   // Bug #8 fix: loadAccounts tidak dipanggil di refreshNow sehingga daftar akun
   // di state.accounts bisa stale kalau akun diedit dari tab lain atau token diganti.
