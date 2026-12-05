@@ -1799,7 +1799,9 @@ def admin_list_users_paginated(
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     now = utcnow()
-    query = db.query(User).outerjoin(UserLicense, UserLicense.user_id == User.id)
+    query = db.query(User).outerjoin(UserLicense, UserLicense.user_id == User.id).filter(
+        ~User.id.in_(db.query(AdminStaff.user_id))
+    )
     term = search.strip()[:100]
     if term:
         like = f"%{term}%"
@@ -1852,7 +1854,9 @@ def admin_list_users_paginated(
 @router.get("/admin/users")
 def admin_list_users(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user, db)
-    users = db.query(User).order_by(User.id).all()
+    users = db.query(User).filter(
+        ~User.id.in_(db.query(AdminStaff.user_id))
+    ).order_by(User.id).all()
     return [_user_out(u, db) for u in users]
 
 
