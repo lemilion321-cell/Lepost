@@ -1263,3 +1263,33 @@ button.pill { cursor: pointer; font: inherit; }
   #view-login .feat:first-child { grid-column: span 2; }
 }
 #view-login .feat-grid > li:last-child:nth-child(odd) { grid-column: auto; max-width: none; }
+
+.schedule-sample {
+  margin: 28px 0 0; padding: 18px 20px; max-width: 440px;
+  border: 1px solid #594135; border-radius: 14px;
+  background: radial-gradient(ellipse at top left, #33251e, transparent 75%), #151518;
+}
+.schedule-sample figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.schedule-sample figcaption span { color: #d9ac8a; font-size: 12px; }
+.schedule-sample ol { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; padding: 0; margin: 18px 0 0; }
+.schedule-sample ol::before { content: ""; position: absolute; top: 4px; left: 0; width: 66.667%; height: 1px; background: #86644e; }
+.schedule-sample li { position: relative; display: grid; gap: 2px; }
+.schedule-sample li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; margin-bottom: 5px; background: #efb284; }
+.schedule-sample time { color: #f7e8da; font-size: 16px; font-variant-numeric: tabular-nums; }
+.schedule-sample li span { color: #c2bdc0; font-size: 12px; }
+.purchase-faq details { border-bottom: 1px solid var(--landing-line); }
+.purchase-faq summary { padding: 17px 0; cursor: pointer; color: var(--text); font-weight: 600; }
+.purchase-faq details p { color: var(--text2); line-height: 1.65; max-width: 65ch; margin: 0 0 18px; }
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-sample li::before { animation: schedule-tick 1.4s ease-out 2; }
+  .schedule-sample li:nth-child(2)::before { animation-delay: .4s; }
+  .schedule-sample li:nth-child(3)::before { animation-delay: .8s; }
+  #view-login .price-card { transition: transform .2s ease, border-color .2s ease; }
+  @media (hover: hover) {
+    #view-login .price-card:hover { transform: translateY(-3px); border-color: #92654c; }
+  }
+}
+@keyframes schedule-tick {
+  from { box-shadow: 0 0 0 0 rgba(239,178,132,.65); }
+  to { box-shadow: 0 0 0 9px rgba(239,178,132,0); }
+}
