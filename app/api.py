@@ -910,6 +910,9 @@ def del_account(aid: int, user: User = Depends(current_user), db: Session = Depe
             used.append(q.id)
     if used:
         raise HTTPException(400, "Akun masih dipakai di Query #" + ", #".join(map(str, used)) + ". Hapus query-nya dulu.")
+    from app.auto_reply import AutoReplySetting, AutoReplyClaim
+    db.query(AutoReplyClaim).filter_by(account_id=aid).delete(synchronize_session=False)
+    db.query(AutoReplySetting).filter_by(account_id=aid).delete(synchronize_session=False)
     db.delete(acc)
     db.commit()
     return {"ok": True}
@@ -1966,6 +1969,9 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
     # hapus akun
     accs = db.query(Account).filter_by(owner_id=uid).all()
     for a in accs:
+        from app.auto_reply import AutoReplySetting, AutoReplyClaim
+        db.query(AutoReplyClaim).filter_by(account_id=a.id).delete(synchronize_session=False)
+        db.query(AutoReplySetting).filter_by(account_id=a.id).delete(synchronize_session=False)
         db.delete(a)
     # Remove staff assignment and anonymize internal note references before deleting the account.
     db.query(AdminStaff).filter_by(user_id=uid).delete(synchronize_session=False)
