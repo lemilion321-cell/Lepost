@@ -37,8 +37,6 @@
       </div>
       <div class="hero-stats">
         <div class="hstat"><div class="hstat-top"><span class="hstat-n" data-target="24">0</span><span class="hstat-unit">jam</span></div><span class="hstat-label">non-stop</span></div>
-        <div class="hstat"><div class="hstat-top"><span class="hstat-n" data-target="99">0</span><span class="hstat-unit">%</span></div><span class="hstat-label">uptime</span></div>
-        <div class="hstat"><div class="hstat-top"><span class="hstat-n" data-target="500">0</span><span class="hstat-unit">+</span></div><span class="hstat-label">post/hari</span></div>
       </div>
     </div>
 
@@ -292,6 +290,11 @@
   
     <section data-view="support" aria-labelledby="support-title" hidden>
       <div class="page-head"><h1 id="support-title" class="page-title">Tiket Bantuan</h1></div>
+      <div id="suspend-notice" class="notice exp-banner" hidden>
+        <p class="notice-title">Akun disuspend</p>
+        <p class="notice-msg">Akses akun dibatasi oleh admin. Kamu bisa menghubungi admin lewat tiket.</p>
+        <button type="button" class="btn btn-primary" data-act="focus-support">Buka Tiket Bantuan</button>
+      </div>
       <p class="hint support-intro">Gunakan halaman ini untuk melaporkan kendala AutoPost, Bypass, akun, atau tagihan. Admin akan membalas melalui tiket ini.</p>
       <form id="form-support-ticket" class="acc-form" onsubmit="createSupportTicket(event)">
         <h3>Buat tiket bantuan</h3>

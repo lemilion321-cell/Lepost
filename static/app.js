@@ -914,7 +914,7 @@ async function loadAdminKeys(resetPage = false) {
             <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_dashboard ? ' · <b>Dashboard</b>' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
             <div class="row-actions">
               <button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(k.key)}">Salin</button>
-              ${k.used_by ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-key" data-id="${k.id}">Revoke</button>` : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Hapus</button>`}
+              ${k.used_by || k.used_at ? '' : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Batalkan key</button>`}
             </div>
           </div>`).join('')
       : '<p class="hint">Belum ada key untuk filter ini.</p>';
@@ -1015,6 +1015,7 @@ async function loadAdminUsers(resetPage = false) {
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-licenses" data-id="${u.id}" data-name="${esc(u.username)}">Lisensi</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-notes" data-id="${u.id}" data-name="${esc(u.username)}">Catatan</button>
+          ${u.has_license && !u.expired ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-premium" data-id="${u.id}" data-name="${esc(u.username)}">Cabut Premium</button>` : ''}
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
@@ -1247,13 +1248,14 @@ async function delUser(id, name) {
   catch (e) { toast(e.message, true); }
 }
 
-async function revokeKey(id) {
-  if (!(await ask('Revoke key?', 'Key akan dihapus dan lisensi user yang memakai key ini akan dicabut.', 'Revoke'))) return;
-  try { await api('/admin/keys/' + id, { method: 'DELETE' }); toast('Key direvoke.'); loadAdminKeys(); loadAdminUsers(); }
+async function revokePremium(id, name) {
+  if (!(await ask('Cabut Premium?', `Akses Premium ${name} akan berakhir. Riwayat key tetap tersimpan.`, 'Cabut Premium'))) return;
+  try { await api(`/admin/users/${id}/premium`, { method: 'DELETE' }); toast('Premium dicabut.'); loadAdminUsers(); }
   catch (e) { toast(e.message, true); }
 }
 
 async function delKey(id) {
+  if (!(await ask('Batalkan key?', 'Key ini tidak akan bisa ditukar.', 'Batalkan key'))) return;
   try { await api(`/admin/keys/${id}`, { method: 'DELETE' }); loadAdminKeys(); }
   catch (e) { toast(e.message, true); }
 }
@@ -1410,7 +1412,11 @@ function navigate(tab, push = true) {
   showTab(tab);
 }
 function showTab(tab) {
-  if (state.me && state.me.is_suspended && tab !== 'accounts' && tab !== 'admin' && tab !== 'support') return;
+  if (state.me?.is_suspended) {
+    tab = 'support';
+    if (currentRoute() !== tab) history.replaceState(null, '', '/support');
+    $('suspend-notice').hidden = false;
+  }
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== tab; });
   const main = document.querySelector('main');
   if (main) main.style.visibility = 'visible';
@@ -2752,7 +2758,8 @@ document.addEventListener('click', e => {
     case 'open-lic':         return openLicense(el);
     case 'copy-key':         return copyText(el.dataset.key);
     case 'del-key':          return delKey(id);
-    case 'revoke-key':       return revokeKey(id);
+    case 'revoke-premium':   return revokePremium(id, el.dataset.name);
+    case 'focus-support':    return $('support-subject')?.focus();
     case 'save-user':        return saveUser(id, el);
     case 'del-user':         return delUser(id, el.dataset.name);
     case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
@@ -2863,14 +2870,9 @@ async function boot() {
   renderMe();
   if (currentRoute() === 'admin') setAdminTab(_activeAdminTab);
   if (!state.me.is_admin) {
-    // Blokir semua kalau suspended
     if (state.me.is_suspended) {
-      const main = $('main');
-      if (main) main.innerHTML =
-        '<div class="notice exp-banner" style="border-color:#ef4444">' +
-        '<p class="notice-title" style="color:#ef4444">⛔ Akun Disuspend</p>' +
-        '<p class="notice-msg">Akun kamu telah dikunci oleh admin. Hubungi owner untuk informasi lebih lanjut.</p>' +
-        '</div>';
+      showTab('support');
+      return;
     }
     // Bypass: tab tetap muncul, lock konten kalau tidak allow
     if (!state.me.allow_bypass) {
@@ -2910,20 +2912,17 @@ async function boot() {
   state.countdownTimer = setInterval(tickCountdown, 1000);
   setInterval(() => api('/me').then(m => {
     const wasExpired = state.me?.expired;
+    const wasSuspended = state.me?.is_suspended;
     state.me = m;
     renderMe();
     // Akun baru saja di-suspend saat user sedang aktif
     if (m.is_suspended) {
       clearInterval(state.refreshTimer);
       clearInterval(state.countdownTimer);
-      const main = $('main');
-      if (main) main.innerHTML =
-        '<div class="notice exp-banner" style="border-color:#ef4444">' +
-        '<p class="notice-title" style="color:#ef4444">⛔ Akun Disuspend</p>' +
-        '<p class="notice-msg">Akun kamu telah dikunci oleh admin. Hubungi owner untuk informasi lebih lanjut.</p>' +
-        '</div>';
+      if (!wasSuspended) showTab('support');
       return;
     }
+    if (wasSuspended) { location.reload(); return; }
     // Lisensi baru saja habis saat user sedang aktif pakai — tampilkan layar expired
     if (m.expired && !wasExpired) {
       clearInterval(state.refreshTimer);
