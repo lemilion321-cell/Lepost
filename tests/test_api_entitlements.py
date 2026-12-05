@@ -479,6 +479,8 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         suspended = self.make_user("analytics-suspended")
         no_license = self.make_user("analytics-no-license")
         admin = self.make_user("analytics-admin", is_admin=True)
+        staff = self.make_user("analytics-staff")
+        self.db.add(AdminStaff(user_id=staff.id, role="analyst", created_by=admin.id))
         suspended.is_suspended = True
 
         self.db.add_all([
@@ -489,9 +491,18 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             License(key="LP-ANALYTICS-USED", days=30, used_by=active.id, used_at=utcnow()),
             License(key="LP-ANALYTICS-AVAILABLE", days=30),
         ])
+        account = self.make_account(active)
+        query = Query(
+            query_type="auto",
+            bypass_data=f'[{{"account_id": {account.id}, "content": "analytics"}}]',
+            channel_id="123456789012345",
+            status="stopped",
+        )
+        self.db.add(query)
+        self.db.flush()
         self.db.add_all([
-            Log(level="SUCCESS", message="real success", created_at=utcnow() - timedelta(hours=2)),
-            Log(level="ERROR", message="real error", created_at=utcnow() - timedelta(hours=1)),
+            Log(query_id=query.id, level="SUCCESS", message="real success", created_at=utcnow() - timedelta(hours=2)),
+            Log(query_id=query.id, level="ERROR", message="real error", created_at=utcnow() - timedelta(hours=1)),
         ])
         self.db.commit()
 
@@ -508,7 +519,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["operations"]["posts_success_7d"], 1)
         self.assertEqual(result["operations"]["posts_error_7d"], 1)
         self.assertEqual(result["operations"]["success_rate_7d"], 50.0)
-        self.assertEqual(result["operations"]["log_retention_days"], 30)
+        self.assertEqual(result["operations"]["analysis_window_days"], 30)
         self.assertIsNone(result["revenue"]["amount"])
         self.assertIsNone(result["retention"]["rate"])
 
@@ -618,6 +629,10 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             _require_admin(support_user, self.db, "analytics.view")
         _require_admin(analyst_user, self.db, "analytics.view")
         _require_admin(analyst_user, self.db, "security.view")
+        analytics_result = admin_analytics_overview(user=analyst_user, db=self.db)
+        self.assertIn("customers", analytics_result)
+        with self.assertRaises(HTTPException):
+            admin_analytics_overview(user=support_user, db=self.db)
         with self.assertRaises(HTTPException):
             _require_admin(analyst_user, self.db, "support.manage")
         _require_admin(full_admin_user, self.db)

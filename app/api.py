@@ -807,7 +807,6 @@ def get_stats(user: User = Depends(current_user), db: Session = Depends(get_db))
     return {
         "total_posts": total, "failed": failed, "posts_24h": posts_24h,
         "success_rate": rate,
-        "log_retention_days": 30,
         "active": sum(1 for q in qs if q.status == "active"),
         "scheduled": len(qs),
     }
@@ -1345,7 +1344,11 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
     since_30d = now - timedelta(days=30)
     expiring_cutoff = now + timedelta(days=7)
 
-    customers = db.query(User).filter(User.is_admin == False).all()
+    staff_ids = {row[0] for row in db.query(AdminStaff.user_id).all()}
+    customers = [
+        customer for customer in db.query(User).filter(User.is_admin == False).all()
+        if customer.id not in staff_ids
+    ]
     licenses_by_user = {row.user_id: row for row in db.query(UserLicense).all()}
     customer_counts = {
         "total": len(customers),
@@ -1376,9 +1379,15 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
         License.used_at.isnot(None), License.used_at >= since_30d
     ).count()
 
-    success_7d = db.query(Log).filter(Log.level == "SUCCESS", Log.created_at >= since_7d).count()
-    error_7d = db.query(Log).filter(Log.level == "ERROR", Log.created_at >= since_7d).count()
-    activity_rows = db.query(Log).filter(Log.created_at >= since_30d).all()
+    success_7d = db.query(Log).filter(
+        Log.query_id.isnot(None), Log.level == "SUCCESS", Log.created_at >= since_7d
+    ).count()
+    error_7d = db.query(Log).filter(
+        Log.query_id.isnot(None), Log.level == "ERROR", Log.created_at >= since_7d
+    ).count()
+    activity_rows = db.query(Log).filter(
+        Log.query_id.isnot(None), Log.created_at >= since_30d
+    ).all()
     buckets = {}
     for row in activity_rows:
         day = row.created_at.date().isoformat()
@@ -1410,7 +1419,7 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
             "posts_error_7d": error_7d,
             "success_rate_7d": round(success_7d / total_7d * 100, 1) if total_7d else None,
             "daily_activity_30d": daily_activity,
-            "log_retention_days": 30,
+            "analysis_window_days": 30,
         },
         "revenue": {
             "amount": None,
