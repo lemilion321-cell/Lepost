@@ -29,6 +29,7 @@ from app.api import (
     SupportMessage,
     admin_list_audit_logs,
     admin_list_users_paginated,
+    admin_list_users,
     admin_list_keys_paginated,
     admin_bulk_user_action,
     BulkUserAction,
@@ -531,6 +532,8 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         suspended = self.make_user("page-suspended")
         no_license = self.make_user("page-no-license")
         admin = self.make_user("page-admin", is_admin=True)
+        staff = self.make_user("page-staff")
+        self.db.add(AdminStaff(user_id=staff.id, role="support", created_by=admin.id))
         suspended.is_suspended = True
         self.db.add_all([
             UserLicense(user_id=active.id, expires_at=utcnow() + timedelta(days=20)),
@@ -546,6 +549,12 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page["total"], 5)
         self.assertEqual(len(page["items"]), 2)
         self.assertEqual(page["pages"], 3)
+        all_customers = admin_list_users(user=admin, db=self.db)
+        self.assertNotIn("page-staff", [row["username"] for row in all_customers])
+        staff_search = admin_list_users_paginated(
+            page=1, per_page=20, search="page-staff", user=admin, db=self.db
+        )
+        self.assertEqual(staff_search["total"], 0)
 
         by_key = admin_list_users_paginated(
             page=1, per_page=20, search="LP-PAGE-ACTIVE", user=admin, db=self.db
