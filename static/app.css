@@ -38,7 +38,7 @@
   --r-lg: 12px;
   --tap: 42px;
   --ease: cubic-bezier(.2,.8,.2,1);
-  --serif: "Fraunces", Georgia, serif;
+  --serif: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --surface2: #12141b;
   --border: #252934;
