@@ -167,6 +167,7 @@
         <li><a href="/support" data-tab="support" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg><span>Tiket Bantuan</span></a></li>
         <li class="sidebar-divider"></li>
         <li><a href="/accounts" data-tab="accounts" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Akun</span></a></li>
+        <li><a href="/auto-reply" data-tab="auto-reply" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M4 15h10a6 6 0 0 0 0-12h-2"/></svg><span>Auto Reply</span></a></li>
         <li><a href="/rpc" data-tab="rpc" class="sidebar-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Custom RPC</span></a></li>
       </ul>
     </nav>
@@ -313,6 +314,18 @@
         <button type="button" class="btn btn-primary btn-sm" id="btn-show-add-acc" onclick="openDialog('dlg-add-acc')">+ Tambah Akun</button>
       </div>
       <div id="acc-list" class="acc-list"></div>
+    </section>
+    <section data-view="auto-reply" aria-labelledby="auto-reply-title" hidden>
+      <div class="page-head"><h1 id="auto-reply-title" class="page-title">Auto Reply</h1></div>
+      <p class="hint">Balas DM masuk otomatis untuk akun yang dipilih.</p>
+      <form class="acc-form" onsubmit="saveAutoReply(event)">
+        <div class="field"><label class="label" for="reply-account">Akun Discord</label><select class="input" id="reply-account" required onchange="loadAutoReplySettings()"></select></div>
+        <div class="field"><label class="label" for="reply-message">Pesan balasan</label><textarea class="textarea" id="reply-message" rows="5" maxlength="2000"></textarea></div>
+        <div class="field"><label class="label" for="reply-cooldown">Jeda per pengirim (detik)</label><input class="input" id="reply-cooldown" type="number" min="30" max="86400" value="300" required></div>
+        <label class="label"><input type="checkbox" id="reply-enabled"> Aktifkan Auto Reply</label>
+        <p id="reply-status" class="hint" role="status"></p>
+        <button class="btn btn-primary" type="submit">Simpan</button>
+      </form>
     </section>
     <section data-view="rpc" aria-labelledby="rpc-title" hidden>
       <div class="page-head"><h1 id="rpc-title" class="page-title">Custom RPC</h1></div>

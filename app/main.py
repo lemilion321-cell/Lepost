@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import router, _ensure_extra_tables, UserBroadcast
+from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.auth import hash_pw
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account
 from app.worker import run_query_loop, start_all_gateways
@@ -282,14 +283,16 @@ async def lifespan(app: FastAPI):
         log.warning("Auto re-encrypt tokens error: %s", _e)
     
     await start_all_gateways()
+    reply_task = asyncio.create_task(auto_reply_manager())
     try:
         yield
     finally:
+        reply_task.cancel()
         m_task.cancel()
         n_task.cancel()
         for t in app.state.tasks.values():
             t.cancel()
-        await asyncio.gather(m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
+        await asyncio.gather(reply_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -324,6 +327,7 @@ async def security_headers(request, call_next):
     return response
 
 app.include_router(router, prefix="/api")
+app.include_router(auto_reply_router, prefix="/api")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

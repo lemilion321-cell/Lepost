@@ -3,7 +3,7 @@
    Perbaikan: /me, /public, /signup, /redeem, /admin/*, broadcast, grafik, undefined. */
 
 const API = '/api';
-const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'support', 'accounts', 'rpc', 'admin'];
+const TABS = ['dashboard', 'posts', 'bypass', 'logs', 'support', 'accounts', 'rpc', 'auto-reply', 'admin'];
 const REFRESH_MS = 10000;
 
 const state = {
@@ -1454,6 +1454,7 @@ function loadView(tab) {
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
   if (tab === 'logs') return loadLogs();
   if (tab === 'support') return loadSupportTickets();
+  if (tab === 'auto-reply') return loadAutoReply();
   if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
   if (tab === 'accounts') { loadAccounts().then(() => renderAccountList()); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
@@ -1462,7 +1463,7 @@ function loadView(tab) {
 function refreshNow() {
   // Jangan render ulang tab admin dari polling umum 10 detik.
   // Tab admin punya pemuatan sendiri; Monitoring juga punya timer khusus.
-  if (currentRoute() === 'admin') return;
+  if (currentRoute() === 'admin' || currentRoute() === 'auto-reply') return;
   if (!state.me?.is_suspended) loadStats();
   // Bug #8 fix: loadAccounts tidak dipanggil di refreshNow sehingga daftar akun
   // di state.accounts bisa stale kalau akun diedit dari tab lain atau token diganti.
@@ -3285,4 +3286,50 @@ async function loadRpcPage() {
       setBusy(btn, false);
     }
   });
+}
+
+async function loadAutoReply() {
+  const select = $('reply-account');
+  const current = select.value;
+  try {
+    const accounts = await api('/accounts');
+    setSelect(select, accounts.map(a => [a.id, a.label + ' (@' + (a.dc_user || '?') + ')']), 'Pilih akun');
+    if (accounts.some(a => String(a.id) === current)) select.value = current;
+    await loadAutoReplySettings();
+  } catch (e) { $('reply-status').textContent = e.message; }
+}
+
+let replyLoadId = 0;
+async function loadAutoReplySettings() {
+  const id = $('reply-account').value;
+  const requestId = ++replyLoadId;
+  $('reply-message').value = '';
+  $('reply-cooldown').value = 300;
+  $('reply-enabled').checked = false;
+  $('reply-status').textContent = '';
+  if (!id) return;
+  try {
+    const result = await api('/accounts/' + encodeURIComponent(id) + '/auto-reply');
+    if (requestId !== replyLoadId) return;
+    $('reply-message').value = result.message;
+    $('reply-cooldown').value = result.cooldown_seconds;
+    $('reply-enabled').checked = result.enabled;
+  } catch (e) { if (requestId === replyLoadId) $('reply-status').textContent = e.message; }
+}
+
+async function saveAutoReply(event) {
+  event.preventDefault();
+  const id = $('reply-account').value;
+  if (!id) return;
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    await api('/accounts/' + encodeURIComponent(id) + '/auto-reply', {
+      method: 'PUT',
+      body: JSON.stringify({enabled: $('reply-enabled').checked,
+        message: $('reply-message').value, cooldown_seconds: Number($('reply-cooldown').value)})
+    });
+    $('reply-status').textContent = 'Pengaturan tersimpan. Status koneksi belum terkonfirmasi.';
+  } catch (e) { $('reply-status').textContent = e.message; }
+  finally { if (button) button.disabled = false; }
 }
