@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=24">
+<link rel="stylesheet" href="/static/app.css?v=25">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -23,7 +23,19 @@
       </span>
       LePost
     </div>
-    <a class="btn btn-sm" href="https://wa.me/6282186928854">Hubungi Owner</a>
+    <div class="land-header-actions">
+      <a class="btn btn-sm" href="https://wa.me/6282186928854">Hubungi Owner</a>
+      <details class="land-menu">
+        <summary aria-label="Menu navigasi"><span aria-hidden="true">☰</span></summary>
+        <nav aria-label="Navigasi halaman">
+          <a href="#fitur">Fitur <span aria-hidden="true">›</span></a>
+          <a href="#cara-mulai">Cara mulai <span aria-hidden="true">›</span></a>
+          <a href="#harga">Paket <span aria-hidden="true">›</span></a>
+          <a href="#faq">Pertanyaan umum <span aria-hidden="true">›</span></a>
+          <a href="#kontak">Kontak <span aria-hidden="true">›</span></a>
+        </nav>
+      </details>
+    </div>
   </header>
 
   <section class="land-hero">
@@ -115,7 +127,7 @@
     </ul>
   </section>
 
-  <section class="land-sec">
+  <section id="cara-mulai" class="land-sec">
     <h2 class="land-h2">Mulai jadwal pertamamu</h2>
     <ol class="steps">
       <li class="step"><span class="step-n">1</span><div><h3>Pesan key</h3><p>Pilih paket, lalu hubungi owner lewat WhatsApp untuk membeli key aktivasi.</p></div></li>
@@ -124,7 +136,7 @@
     </ol>
   </section>
 
-  <section class="land-sec purchase-faq" aria-labelledby="faq-title">
+  <section id="faq" class="land-sec purchase-faq" aria-labelledby="faq-title">
     <h2 id="faq-title" class="land-h2">Sebelum pilih paket</h2>
     <details><summary>Bagaimana cara mendapatkan key setelah membeli?</summary><p>Hubungi owner lewat kontak di bawah untuk memesan key dan menanyakan cara pengirimannya. Setelah mendapat key, gunakan tab “Daftar pakai key” untuk membuat akun.</p></details>
     <details><summary>Bagaimana cara memperpanjang paket?</summary><p>Hubungi owner sebelum masa aktif habis untuk menanyakan paket dan langkah perpanjangan yang tersedia.</p></details>
@@ -706,6 +718,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=41"></script>
+  <script src="/static/app.js?v=42"></script>
 </body>
 </html>

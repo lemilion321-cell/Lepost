@@ -3335,3 +3335,19 @@ async function saveAutoReply(event) {
   } catch (e) { $('reply-status').textContent = e.message; }
   finally { if (button) button.disabled = false; }
 }
+
+const landingMenu = document.querySelector('.land-menu');
+if (landingMenu) {
+  landingMenu.querySelectorAll('nav a').forEach(link => {
+    link.addEventListener('click', () => { landingMenu.open = false; });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && landingMenu.open) {
+      landingMenu.open = false;
+      landingMenu.querySelector('summary').focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (landingMenu.open && !landingMenu.contains(event.target)) landingMenu.open = false;
+  });
+}

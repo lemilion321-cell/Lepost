@@ -1364,3 +1364,32 @@ button.pill { cursor: pointer; font: inherit; }
   #view-login .land-cta { margin-inline: auto; }
   #view-login .posting-flow { margin-inline: auto; }
 }
+
+#view-login .land-cta { margin-left: 0; margin-right: 0; }
+#view-login .land-top { position: relative; z-index: 5; gap: 12px; }
+.land-header-actions { display: flex; align-items: center; gap: 8px; }
+.land-header-actions > .btn { white-space: nowrap; }
+.land-menu summary {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border: 1px solid #34333a; border-radius: 10px; cursor: pointer;
+  background: #17181d; color: #e4ded9; font-size: 21px; list-style: none;
+}
+.land-menu summary::-webkit-details-marker { display: none; }
+.land-menu[open] summary span { font-size: 0; }
+.land-menu[open] summary span::after { content: "×"; font-size: 28px; line-height: 1; }
+.land-menu nav {
+  position: absolute; right: 0; top: calc(100% - 2px);
+  width: min(320px, 100%); padding: 8px 16px;
+  background: #15151a; border: 1px solid #343037;
+  border-radius: 12px; box-shadow: 0 18px 45px rgba(0,0,0,.45);
+}
+.land-menu nav a {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 48px; color: #e0dbda; text-decoration: none;
+  border-bottom: 1px solid #302c2b; font-size: 14px;
+}
+.land-menu nav a:last-child { border-bottom: 0; }
+.land-menu nav a:hover, .land-menu nav a:focus-visible { color: #e6a47b; }
+@media (max-width: 350px) {
+  .land-header-actions > .btn { padding-inline: 9px; font-size: 12px; }
+}
