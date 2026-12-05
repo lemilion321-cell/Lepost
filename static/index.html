@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
-<link rel="stylesheet" href="/static/app.css?v=11">
+<link rel="stylesheet" href="/static/app.css?v=12">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -28,19 +28,17 @@
 
   <section class="land-hero">
     <div class="land-copy">
-      <p class="eyebrow">Jasa Auto Post Discord</p>
-      <h1 class="land-h1">Posting jalan sendiri, <em>24 jam non-stop.</em></h1>
-      <p class="land-lead">LePost bantu kamu promosi di banyak channel Discord secara otomatis. Atur sekali, biarkan jalan terus tanpa perlu ditungguin.</p>
+      <p class="eyebrow">Otomatisasi posting Discord</p>
+      <h1 class="land-h1">Posting Discord, <em>lebih teratur.</em></h1>
+      <p class="land-lead">Atur akun, jadwal, dan aktivitas posting dari satu dashboard yang mudah digunakan.</p>
       <div class="land-cta">
         <a class="btn btn-primary" href="#auth-card">Masuk / Daftar</a>
         <a class="btn" href="#fitur">Lihat fitur</a>
       </div>
-      <div class="hero-stats">
-        <div class="hstat"><div class="hstat-top"><span class="hstat-n" data-target="24">0</span><span class="hstat-unit">jam</span></div><span class="hstat-label">non-stop</span></div>
-      </div>
     </div>
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
+      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Masuk ke akun atau daftar menggunakan key.</p></div>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
         <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
         <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
@@ -78,19 +76,20 @@
   </section>
 
   <section id="fitur" class="land-sec">
-    <h2 class="land-h2">Fitur LePost</h2>
+    <h2 class="land-h2">Semua yang kamu butuhkan</h2>
+    <p class="land-lead">Kelola posting dan pantau aktivitas akun dalam satu tempat.</p>
     <ul class="feat-grid">
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post 24/7</h3><p>Posting otomatis ke channel Discord non-stop, jalan di server jadi ga perlu buka HP atau PC.</p></li>
+      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Auto Post</h3><p>Atur posting ke channel Discord sesuai jadwal yang kamu pilih.</p></li>
       <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span><h3>Delay Fleksibel</h3><p>Atur jeda antar post per channel, dari 1 menit sampai 7 hari.</p></li>
       <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span><h3>Mode Bypass</h3><p>Gabungkan beberapa akun buat gilir posting di channel yang kena slowmode.</p></li>
       <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><h3>Multi Akun + Proxy</h3><p>Kelola banyak akun Discord sekaligus. Tiap akun bisa pakai proxy sendiri.</p></li>
-      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Pantau total post, tingkat sukses, grafik 7 hari, dan log lengkap.</p></li>
+      <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><h3>Dashboard &amp; Log</h3><p>Pantau aktivitas posting, grafik 7 hari, dan log yang tersedia.</p></li>
       <li class="feat"><span class="feat-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A6.97 6.97 0 0 0 19 12a7 7 0 1 0-7 7c1.5 0 2.9-.5 4-1.3"/><path d="M12 7v5l3 3"/></svg></span><h3>Countdown Timer</h3><p>Lihat hitungan mundur ke post berikutnya di tiap channel secara real-time.</p></li>
     </ul>
   </section>
 
   <section id="harga" class="land-sec land-pricing">
-    <h2 class="land-h2">Pilih Paket</h2>
+    <h2 class="land-h2">Paket untuk kebutuhanmu</h2>
     <p class="land-lead">Pilih paket, lalu hubungi owner untuk mendapatkan key. Gunakan key tersebut saat daftar.</p>
     <ul class="price-grid">
       <li class="price-card"><p class="price-name">Starter</p><p class="price-amt"><span class="price-cur">Rp</span>8<span class="price-k">rb</span><span class="price-per">/minggu</span></p><ul class="price-feat"><li>2 akun Discord</li><li>15 channel</li><li>Delay fleksibel</li></ul><a class="btn btn-ghost btn-block" href="https://wa.me/6282186928854">Hubungi owner</a></li>
