@@ -1264,26 +1264,15 @@ button.pill { cursor: pointer; font: inherit; }
 }
 #view-login .feat-grid > li:last-child:nth-child(odd) { grid-column: auto; max-width: none; }
 
-.dm-preview, .plan-inquiry {
-  border: 1px solid #584035; border-radius: 16px;
-  background: radial-gradient(ellipse at top right, #33241d, transparent 70%), #161518;
+.flight-art {
+  display: block; width: 100%; max-width: 500px; aspect-ratio: 3 / 1;
+  object-fit: cover; margin-top: 24px; border-radius: 14px;
 }
-.dm-preview { max-width: 440px; margin: 26px 0 0; padding: 18px 20px; }
-.dm-preview figcaption { font-size: 14px; font-weight: 600; border-bottom: 1px solid #413531; padding-bottom: 10px; }
-.dm-line { width: fit-content; max-width: 87%; margin-top: 10px; }
-.dm-line span { display: block; font-size: 11px; color: #c0b5b0; margin-bottom: 4px; }
-.dm-line p { padding: 8px 12px; border-radius: 2px 12px 12px; background: #29282d; color: #eee9e6; font-size: 13px; line-height: 1.5; }
-.dm-answer { margin-left: auto; }
-.dm-answer span { text-align: right; color: #e6b090; }
-.dm-answer p { background: #392922; border-radius: 12px 2px 12px 12px; }
-.plan-inquiry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: clamp(20px,4vw,42px); }
-.plan-inquiry > div { flex: 1 1 34ch; max-width: 58ch; }
 .purchase-faq details { border-bottom: 1px solid var(--landing-line); }
 .purchase-faq summary { padding: 17px 0; cursor: pointer; color: var(--text); font-weight: 600; }
 .purchase-faq details p { color: var(--text2); line-height: 1.65; max-width: 65ch; margin: 0 0 18px; }
 @media (prefers-reduced-motion: no-preference) {
-  .dm-line { animation: landing-arrive .4s ease-out both; }
-  .dm-answer { animation-delay: .28s; }
+  .flight-art { animation: landing-arrive .6s ease-out both; }
   #view-login .price-card { transition: transform .2s ease, border-color .2s ease; }
   @media (hover: hover) {
     #view-login .price-card:hover { transform: translateY(-3px); border-color: #92654c; }
