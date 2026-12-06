@@ -1427,6 +1427,23 @@ async function replySupportTicket(event, id) {
 }
 
 /* ───────── routing ───────── */
+const landingRoutes = { '/masuk': 'auth-card', '/fitur': 'fitur', '/cara-mulai': 'cara-mulai', '/paket': 'harga', '/faq': 'faq', '/kontak': 'kontak' };
+function showLandingRoute() {
+  const legacy = location.hash.slice(1);
+  const legacyPath = Object.keys(landingRoutes).find(path => landingRoutes[path] === legacy);
+  if (legacyPath) history.replaceState(null, '', legacyPath);
+  const target = document.getElementById(landingRoutes[location.pathname]);
+  if (target) requestAnimationFrame(() => target.scrollIntoView({ behavior: 'auto', block: 'start' }));
+  else window.scrollTo(0, 0);
+}
+document.getElementById('view-login').addEventListener('click', event => {
+  const link = event.target.closest('a[data-landing-route]');
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  const path = link.getAttribute('href');
+  if (location.pathname !== path || location.hash) history.pushState(null, '', path);
+  document.getElementById(landingRoutes[path])?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 const currentRoute = () => {
   const p = location.pathname.replace(/^\//, '') || 'dashboard';
   return TABS.includes(p) ? p : 'dashboard';
@@ -1475,7 +1492,10 @@ function showTab(tab) {
   if (!state.me?.is_suspended) loadStats();
   if (!locked) loadView(tab);
 }
-window.addEventListener('popstate', () => { const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t); });
+window.addEventListener('popstate', () => {
+  if (!state.token) { showLandingRoute(); return; }
+  const t = currentRoute(); if (t !== 'rpc') window.scrollTo(0, 0); showTab(t);
+});
 
 function loadView(tab) {
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
@@ -2908,6 +2928,7 @@ async function boot() {
     const vl = $('view-login');
     if (vl) vl.hidden = false;
     initHeroCounters();
+    showLandingRoute();
     return;
   }
   const app = $('app');
