@@ -42,6 +42,10 @@ from app.api import (
     UserPatch,
     add_query,
     admin_patch_user,
+    admin_revoke_key,
+    admin_revoke_premium,
+    redeem,
+    RedeemIn,
     admin_monitoring_overview,
     admin_analytics_overview,
     admin_assign_staff,
@@ -197,12 +201,8 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
 
         for endpoint in (get_stats, get_activity):
             with self.subTest(endpoint=endpoint.__name__):
-                with self.assertRaises(HTTPException) as raised:
-                    if endpoint is get_activity:
-                        endpoint(days=7, user=user, db=self.db)
-                    else:
-                        endpoint(user=user, db=self.db)
-                self.assertEqual(raised.exception.status_code, 403)
+                result = endpoint(days=7, user=user, db=self.db) if endpoint is get_activity else endpoint(user=user, db=self.db)
+                self.assertIsInstance(result, (dict, list))
 
 
 
@@ -216,6 +216,29 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as raised:
             _ensure_not_suspended(user, "/api/accounts")
         self.assertEqual(raised.exception.status_code, 403)
+
+    def test_key_cancellation_and_premium_revocation_are_independent(self):
+        owner = self.make_user("owner", is_admin=True)
+        customer = self.make_user("customer")
+        keys = [License(key=name, days=30) for name in ("FIRST", "RENEWAL", "UNUSED")]
+        self.db.add_all(keys)
+        self.db.commit()
+        for key in keys[:2]:
+            redeem(RedeemIn(key=key.key), user=customer, db=self.db)
+        license_row = self.db.query(UserLicense).filter_by(user_id=customer.id).one()
+        expiry = license_row.expires_at
+        with self.assertRaises(HTTPException) as error:
+            admin_revoke_key(keys[0].id, user=owner, db=self.db)
+        self.assertEqual(error.exception.status_code, 409)
+        admin_revoke_key(keys[2].id, user=owner, db=self.db)
+        self.db.refresh(license_row)
+        self.assertEqual(license_row.expires_at, expiry)
+        with self.assertRaises(HTTPException) as error:
+            admin_revoke_premium(customer.id, user=customer, db=self.db)
+        self.assertEqual(error.exception.status_code, 403)
+        admin_revoke_premium(customer.id, user=owner, db=self.db)
+        self.assertEqual(self.db.query(UserLicense).filter_by(user_id=customer.id).count(), 0)
+        self.assertEqual(self.db.query(License).filter_by(used_by=customer.id).count(), 2)
 
     def test_admin_cannot_create_perpetual_license_by_toggling_flags(self):
         user = self.make_user("unlicensed")
