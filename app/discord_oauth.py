@@ -115,7 +115,7 @@ async def callback(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse('/masuk?discord=cancel', status_code=303, headers={'Cache-Control':'no-store'})
     client, secret, redirect = config()
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), trust_env=True) as session:
             async with session.post('https://discord.com/api/v10/oauth2/token', data={'client_id':client,'client_secret':secret,'grant_type':'authorization_code','code':code,'redirect_uri':redirect}, allow_redirects=False) as result:
                 if result.status != 200: raise ValueError('token exchange failed')
                 data = await result.json()
