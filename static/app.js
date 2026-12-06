@@ -302,6 +302,7 @@ const lim = n => (n ? String(n) : '∞');
 
 function renderMe() {
   const m = state.me; if (!m) return;
+  if (m.discord_id) localStorage.setItem('discord_connected_before', '1');
   const b = $('hdr-lic');
   const profileName = $('sidebar-profile-name'), profilePlan = $('sidebar-profile-plan');
   if (profileName) profileName.textContent = m.discord_name || m.username;
@@ -2960,6 +2961,10 @@ async function boot() {
   loadContact();
   if (!state.token) state.token = localStorage.getItem('token') || '';
   if (!state.token) {
+    if (localStorage.getItem('discord_connected_before') === '1') {
+      if ($('discord-login')) $('discord-login').textContent = 'Masuk ke Dashboard';
+      if ($('landing-auth-label')) $('landing-auth-label').textContent = 'Masuk ke Dashboard';
+    }
     const vl = $('view-login');
     if (vl) vl.hidden = false;
     initHeroCounters();
