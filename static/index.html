@@ -23,15 +23,15 @@
       LePost
     </div>
     <div class="land-header-actions">
-      <a class="btn btn-sm" href="#kontak">Hubungi Owner</a>
+      <a class="btn btn-sm" href="/kontak" data-landing-route>Hubungi Owner</a>
       <details class="land-menu">
         <summary aria-label="Menu navigasi"><span aria-hidden="true">☰</span></summary>
         <nav aria-label="Navigasi halaman">
-          <a href="#fitur">Fitur <span aria-hidden="true">›</span></a>
-          <a href="#cara-mulai">Cara mulai <span aria-hidden="true">›</span></a>
-          <a href="#harga">Paket <span aria-hidden="true">›</span></a>
-          <a href="#faq">Pertanyaan umum <span aria-hidden="true">›</span></a>
-          <a href="#kontak">Kontak <span aria-hidden="true">›</span></a>
+          <a href="/fitur" data-landing-route>Fitur <span aria-hidden="true">›</span></a>
+          <a href="/cara-mulai" data-landing-route>Cara mulai <span aria-hidden="true">›</span></a>
+          <a href="/paket" data-landing-route>Paket <span aria-hidden="true">›</span></a>
+          <a href="/faq" data-landing-route>Pertanyaan umum <span aria-hidden="true">›</span></a>
+          <a href="/kontak" data-landing-route>Kontak <span aria-hidden="true">›</span></a>
         </nav>
       </details>
     </div>
@@ -43,8 +43,8 @@
       <h1 class="land-h1">Posting jalan sendiri, <em>24 jam non-stop.</em></h1>
       <p class="land-lead">Tulis pesan promosi, pilih channel Discord, lalu tentukan jedanya. LePost mengirim sesuai jadwal selama layanan dan akunmu aktif, bahkan saat HP kamu mati.</p>
       <div class="land-cta">
-        <a class="btn btn-primary" href="#harga">Lihat paket <span aria-hidden="true">↗</span></a>
-        <a class="btn" href="#auth-card">Masuk / Daftar <span aria-hidden="true">→</span></a>
+        <a class="btn btn-primary" href="/paket" data-landing-route>Lihat paket <span aria-hidden="true">↗</span></a>
+        <a class="btn" href="/masuk" data-landing-route>Masuk / Daftar <span aria-hidden="true">→</span></a>
       </div>
       <ol class="posting-flow" aria-label="Cara kerja LePost">
         <li><span class="flow-icon" aria-hidden="true">✎</span><span>Tulis pesan</span></li>
@@ -86,7 +86,7 @@
         </div>
         <p id="signup-err" class="notice-inline" role="alert" hidden></p>
         <button id="signup-btn" type="submit" class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
-        <p class="hint">Belum punya key? <a href="#harga">Pilih paket dulu.</a></p>
+        <p class="hint">Belum punya key? <a href="/paket" data-landing-route>Pilih paket dulu.</a></p>
       </form>
     </div>
   </section>
@@ -721,6 +721,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=45"></script>
+  <script src="/static/app.js?v=46"></script>
 </body>
 </html>
