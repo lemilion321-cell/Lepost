@@ -58,6 +58,13 @@ class DiscordOAuthTests(unittest.TestCase):
         self.assertFalse(self.db.get(User, identity.user_id).is_admin)
         self.assertIsNone(self.db.get(DiscordLoginState, __import__('hashlib').sha256(nonce.encode()).hexdigest()))
         with self.assertRaises(HTTPException): asyncio.run(callback(req, self.db))
+    def test_authorization_reuses_consent_when_possible(self):
+        response = start(self.db)
+        url = json.loads(response.body)['url']
+        parameters = parse_qs(urlparse(url).query)
+        self.assertEqual(parameters['scope'], ['identify'])
+        self.assertEqual(parameters['prompt'], ['none'])
+
     def test_cookie_mismatch_rejected(self):
         nonce, _ = self.flow()
         with self.assertRaises(HTTPException): asyncio.run(callback(request('/api/auth/discord/callback', nonce, 'wrong'), self.db))

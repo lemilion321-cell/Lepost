@@ -3064,7 +3064,9 @@ async function startDiscord(link) {
   try {
     const response = await api(link ? '/auth/discord/link' : '/auth/discord/start', {method:'POST'});
     if (!response.url || !response.url.startsWith('https://discord.com/oauth2/authorize?')) throw new Error('Alamat Discord tidak valid.');
-    location.assign(response.url);
+    const discordUrl = new URL(response.url);
+    discordUrl.searchParams.set('prompt', 'none');
+    location.assign(discordUrl.href);
   } catch (error) { toast(error.message, true); }
 }
 $('discord-login')?.addEventListener('click', () => startDiscord(false));

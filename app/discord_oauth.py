@@ -79,7 +79,7 @@ def start(db: Session, uid=None):
     db.execute(delete(DiscordLoginState).where(DiscordLoginState.expires_at < utcnow()))
     db.add(DiscordLoginState(digest=hashlib.sha256(nonce.encode()).hexdigest(), user_id=uid, expires_at=utcnow() + timedelta(minutes=10)))
     db.commit()
-    url = 'https://discord.com/oauth2/authorize?' + urlencode({'client_id':client,'redirect_uri':redirect,'response_type':'code','scope':'identify','state':nonce,'prompt':'consent'})
+    url = 'https://discord.com/oauth2/authorize?' + urlencode({'client_id':client,'redirect_uri':redirect,'response_type':'code','scope':'identify','state':nonce,'prompt':'none'})
     response = JSONResponse({'url':url}, headers={'Cache-Control':'no-store'})
     response.set_cookie('lepost_oauth_state', nonce, max_age=600, secure=True, httponly=True, samesite='lax', path='/api/auth/discord')
     return response

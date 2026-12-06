@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
 <link rel="preload" href="/static/lepost-logo.png" as="image">
-<link rel="stylesheet" href="/static/app.css?v=32">
+<link rel="stylesheet" href="/static/app.css?v=33">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -189,9 +189,6 @@
       <div class="hdr-right">
         <button id="hdr-lic" type="button" class="pill pill-off" data-act="open-lic" hidden></button>
         <span id="hdr-status" class="pill pill-off" aria-live="polite"><span id="hdr-status-t">Memuat</span></span>
-        <button type="button" class="btn btn-icon btn-danger" data-act="logout" aria-label="Keluar">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
-        </button>
       </div>
     </div>
   </header>
@@ -219,8 +216,11 @@
       </ul>
     </nav>
     <div class="sidebar-footer">
-      <button type="button" class="sidebar-profile" data-act="open-lic" aria-label="Lihat informasi akun dan paket"><span class="sidebar-profile-avatar" aria-hidden="true">●</span><span class="sidebar-profile-text"><strong id="sidebar-profile-name">Akun</strong><small id="sidebar-profile-plan">Memuat paket...</small></span></button>
-      <span id="sidebar-status" class="pill pill-off"><span id="sidebar-status-t">Memuat</span></span>
+      <div class="sidebar-footer-row">
+        <button type="button" class="sidebar-profile" data-act="open-lic" aria-label="Lihat informasi akun dan paket"><span class="sidebar-profile-avatar" aria-hidden="true">●</span><span class="sidebar-profile-text"><strong id="sidebar-profile-name">Akun</strong><small id="sidebar-profile-plan">Memuat paket...</small></span></button>
+        <span id="sidebar-status" class="pill pill-off"><span id="sidebar-status-t">Memuat</span></span>
+      </div>
+      <button type="button" class="sidebar-logout" data-act="logout"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Keluar</span></button>
     </div>
   </aside>
 
@@ -732,6 +732,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=49"></script>
+  <script src="/static/app.js?v=50"></script>
 </body>
 </html>
