@@ -57,9 +57,11 @@
     </div>
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
-      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Sudah punya akun? Masuk untuk melihat jadwalmu. Pengguna baru bisa daftar dengan key dari owner.</p></div>
+      <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Masuk untuk mengelola jadwal dan paket kamu.</p></div>
       <button type="button" class="btn btn-primary btn-block" id="discord-login">Masuk dengan Discord</button>
-      <p class="hint">Sudah punya akun LePost? Masuk dengan username dan password dahulu, lalu hubungkan Discord dari profil.</p>
+      <details class="legacy-auth">
+        <summary>Masuk dengan akun LePost lama</summary>
+        <p class="hint">Masuk dengan username dan password lama, lalu hubungkan Discord dari profil.</p>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
         <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
         <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
@@ -94,6 +96,7 @@
         <button id="signup-btn" type="submit" class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
         <p class="hint">Belum punya key? <a href="/paket" data-landing-route>Pilih paket dulu.</a></p>
       </form>
+      </details>
     </div>
   </section>
 

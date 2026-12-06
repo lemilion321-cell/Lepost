@@ -1414,3 +1414,8 @@ button.pill { cursor: pointer; font: inherit; }
 .land-brand .brand-mark svg, .sidebar .brand-mark svg { display: none; }
 
 .sidebar-profile{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--border, #333);border-radius:12px;padding:10px;background:transparent;color:inherit;cursor:pointer}.sidebar-profile-avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#30333d;color:#d38c5f}.sidebar-profile-text{min-width:0;display:flex;flex-direction:column}.sidebar-profile-text strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sidebar-profile-text small{opacity:.7}
+
+.legacy-auth { margin-top: 14px; }
+.legacy-auth summary { cursor: pointer; color: #c7c4ca; text-align: center; padding: 10px; font-size: 13px; }
+.legacy-auth[open] summary { margin-bottom: 12px; }
+.legacy-auth .hint { margin: 0 0 14px; line-height: 1.5; }
