@@ -392,7 +392,7 @@ async function copyText(t) {
   toast('Disalin.');
 }
 
-let _activeAdminTab = 'keys';
+let _activeAdminTab = sessionStorage.getItem('lepost-admin-tab') || 'keys';
 let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
 let _adminAnalyticsLoading = false;
@@ -413,6 +413,7 @@ function setAdminTab(tab) {
   });
   if (!available.includes(tab)) tab = available[0] || 'keys';
   _activeAdminTab = tab;
+  sessionStorage.setItem('lepost-admin-tab', tab);
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
   $('atab-keys').hidden = tab !== 'keys';
@@ -1503,7 +1504,7 @@ function loadView(tab) {
   if (tab === 'support') return loadSupportTickets();
   if (tab === 'auto-reply') return loadAutoReply();
   if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
-  if (tab === 'accounts') { loadAccounts().then(() => renderAccountList()); return; }
+  if (tab === 'accounts') { loadAccounts().then(ok => { if (ok) renderAccountList(); else $('acc-list').innerHTML = errorBlock('Akun belum bisa dimuat', 'Periksa koneksi lalu coba lagi.'); }); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
   return loadQueries();
 }
@@ -1854,8 +1855,10 @@ async function loadAccounts() {
     
     // Auto-validate accounts di background (silent, tidak render saat validating)
     validateAccountsInBackground();
+    return true;
   } catch (e) {
     reportBg('accounts', 'Akun belum bisa dimuat: ' + e.message);
+    return false;
   }
 }
 
@@ -2934,13 +2937,38 @@ async function boot() {
   const app = $('app');
   if (app) app.hidden = false;
   if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
-  try { state.me = await api('/me'); } catch { return; }
+  // Show only the static page shell while the server verifies the session.
+  // No account data or cached permissions are displayed before verification.
+  const main = $('main');
+  const route = currentRoute();
+  document.querySelectorAll('[data-view]').forEach(section => { section.hidden = section.dataset.view !== route; });
+  document.querySelectorAll('[data-tab]').forEach(link => {
+    const active = link.dataset.tab === route;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  });
+  if (route === 'admin') {
+    const buttons = [...document.querySelectorAll('[data-atab]')];
+    if (!buttons.some(button => button.dataset.atab === _activeAdminTab)) _activeAdminTab = 'keys';
+    buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.atab === _activeAdminTab)));
+    buttons.forEach(button => { const section = $('atab-' + button.dataset.atab); if (section) section.hidden = button.dataset.atab !== _activeAdminTab; });
+  }
+  if (route === 'accounts') $('acc-list').innerHTML = skeleton(3);
+  if (main) { main.inert = true; main.style.visibility = 'visible'; }
+  try { state.me = await api('/me', { timeoutMs: 15000 }); }
+  catch (error) {
+    if (state.token && main) {
+      main.inert = false;
+      main.innerHTML = '<div class="notice" role="alert"><p class="notice-title">Halaman belum bisa dimuat</p><p class="notice-msg">' + esc(error.message) + '</p><button type="button" class="btn" onclick="location.reload()">Coba lagi</button></div>';
+    }
+    return;
+  }
+  if (main) main.inert = false;
   renderMe();
   if (!state.me.is_admin && state.me.allow_proxy === false) {
     $('acc-proxy').disabled = true;
     $('proxy-locked-note').hidden = false;
   }
-  if (currentRoute() === 'admin') setAdminTab(_activeAdminTab);
   if (!state.me.is_admin) {
     if (state.me.is_suspended) {
       showTab('support');
@@ -2966,8 +2994,8 @@ async function boot() {
     openLicense();
     return;
   }
-  await loadAccounts();
   showTab(currentRoute());
+  if (!['accounts', 'rpc'].includes(currentRoute())) loadAccounts();
   loadBroadcastBanner();
   state.refreshTimer   = setInterval(refreshCurrent, REFRESH_MS);
   state.countdownTimer = setInterval(tickCountdown, 1000);
