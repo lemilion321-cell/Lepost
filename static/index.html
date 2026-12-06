@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
 <link rel="preload" href="/static/lepost-logo.png" as="image">
-<link rel="stylesheet" href="/static/app.css?v=34">
+<link rel="stylesheet" href="/static/app.css?v=35">
 </head>
 <body>
 <a class="skip" href="#main">Lewati ke konten</a>
@@ -47,7 +47,7 @@
       <p class="land-lead">Tulis pesan promosi, pilih channel Discord, lalu tentukan jedanya. LePost mengirim sesuai jadwal selama layanan dan akunmu aktif, bahkan saat HP kamu mati.</p>
       <div class="land-cta">
         <a class="btn btn-primary" href="/paket" data-landing-route>Lihat paket <span aria-hidden="true">↗</span></a>
-        <a class="btn" href="/masuk" data-landing-route><span id="landing-auth-label">Masuk / Daftar</span> <span aria-hidden="true">→</span></a>
+        <a class="btn" id="landing-dashboard-link" href="/masuk" data-landing-route><span id="landing-auth-label">Masuk / Daftar</span> <span aria-hidden="true">→</span></a>
       </div>
       <ol class="posting-flow" aria-label="Cara kerja LePost">
         <li><span class="flow-icon" aria-hidden="true">✎</span><span>Tulis pesan</span></li>
@@ -59,7 +59,7 @@
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
       <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Masuk untuk mengelola jadwal dan paket kamu.</p></div>
       <button type="button" class="btn btn-primary btn-block" id="discord-login">Masuk dengan Discord</button>
-      <details class="legacy-auth">
+      <details class="legacy-auth" id="legacy-auth">
         <summary>Masuk dengan akun LePost lama</summary>
         <p class="hint">Masuk dengan username dan password lama, lalu hubungkan Discord dari profil.</p>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
@@ -672,6 +672,7 @@
     <div class="dlg-head"><h2 id="dlg-lic-title" class="dlg-title">Lisensi Kamu</h2><button type="button" class="btn btn-icon" data-act="close" data-dialog="dlg-lic" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div id="lic-info" class="acc-list"></div>
     <button type="button" class="btn btn-ghost" id="discord-link" hidden>Hubungkan Discord</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-act="logout-full">Keluar sepenuhnya dari akun</button>
     <form id="form-redeem" class="acc-form">
       <h3>Perpanjang / upgrade</h3>
       <div class="field"><label class="label" for="redeem-key">Masukkan key baru</label><input id="redeem-key" class="input" autocomplete="off" autocapitalize="characters" placeholder="LP-XXXX-XXXX-XXXX-XXXX"></div>
@@ -731,6 +732,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=52"></script>
+  <script src="/static/app.js?v=53"></script>
 </body>
 </html>

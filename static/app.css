@@ -1430,3 +1430,6 @@ button.pill { cursor: pointer; font: inherit; }
 /* Keep confirmation centered above the open mobile sidebar. */
 #dlg-confirm { z-index: 300; }
 .sidebar-logout { flex: 0 0 auto; align-self: center; white-space: nowrap; padding: .45rem .4rem; }
+
+/* Profile and confirmation dialogs must appear above the mobile sidebar. */
+.overlay { z-index: 300; }

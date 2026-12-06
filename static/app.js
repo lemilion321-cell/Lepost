@@ -287,6 +287,7 @@ async function loadContact() {
 
 function logout() {
   state.token = '';
+  localStorage.removeItem('lepost_show_home');
   localStorage.removeItem('token');
   location.reload();
 }
@@ -1475,6 +1476,11 @@ document.getElementById('view-login').addEventListener('click', event => {
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const path = link.getAttribute('href');
+  if (link.id === 'landing-dashboard-link' && state.token && localStorage.getItem('lepost_show_home') === '1') {
+    localStorage.removeItem('lepost_show_home');
+    location.assign('/dashboard');
+    return;
+  }
   if (location.pathname !== path || location.hash) history.pushState(null, '', path);
   document.getElementById(landingRoutes[path])?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
@@ -2857,7 +2863,8 @@ document.addEventListener('click', e => {
   if (!el || el.disabled) return;
   const id = Number(el.dataset.id);
   switch (el.dataset.act) {
-    case 'logout':           ask('Logout', 'Yakin mau logout?', 'Logout', false).then(ok => { if (ok) logout(); }); return;
+    case 'logout':           ask('Kembali ke beranda?', 'Akun tetap masuk di perangkat ini. Gunakan Keluar sepenuhnya dari profil jika ingin keluar dari akun.', 'Kembali', false).then(ok => { if (ok) { localStorage.setItem('lepost_show_home', '1'); location.assign('/'); } }); return;
+    case 'logout-full':      ask('Keluar sepenuhnya?', 'Sesi di browser ini akan dihapus. Kamu perlu masuk lagi untuk membuka dashboard.', 'Keluar', true).then(ok => { if (ok) logout(); }); return;
     case 'open-admin':       return openAdmin(el);
     case 'open-lic':         return openLicense(el);
     case 'copy-key':         return copyText(el.dataset.key);
@@ -2960,10 +2967,16 @@ $('log-q')?.addEventListener('input', e => { state.logSearch = e.target.value; r
 async function boot() {
   loadContact();
   if (!state.token) state.token = localStorage.getItem('token') || '';
-  if (!state.token) {
-    if (localStorage.getItem('discord_connected_before') === '1') {
+  if (!state.token || localStorage.getItem('lepost_show_home') === '1') {
+    const stillSignedIn = Boolean(state.token);
+    if (stillSignedIn || localStorage.getItem('discord_connected_before') === '1') {
       if ($('discord-login')) $('discord-login').textContent = 'Masuk ke Dashboard';
       if ($('landing-auth-label')) $('landing-auth-label').textContent = 'Masuk ke Dashboard';
+    }
+    if (stillSignedIn) {
+      if ($('legacy-auth')) $('legacy-auth').hidden = true;
+      const heading = document.querySelector('.auth-heading p');
+      if (heading) heading.textContent = 'Akun masih masuk di perangkat ini.';
     }
     const vl = $('view-login');
     if (vl) vl.hidden = false;
@@ -3074,7 +3087,12 @@ async function startDiscord(link) {
     location.assign(discordUrl.href);
   } catch (error) { toast(error.message, true); }
 }
-$('discord-login')?.addEventListener('click', () => startDiscord(false));
+$('discord-login')?.addEventListener('click', () => {
+  if (state.token && localStorage.getItem('lepost_show_home') === '1') {
+    localStorage.removeItem('lepost_show_home');
+    location.assign('/dashboard');
+  } else { startDiscord(false); }
+});
 $('discord-link')?.addEventListener('click', () => startDiscord(true));
 async function startApp() {
   const params = new URLSearchParams(location.search);
