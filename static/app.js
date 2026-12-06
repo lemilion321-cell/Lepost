@@ -3431,9 +3431,9 @@ if (landingMenu) {
 const keyPreset = document.getElementById('key-preset');
 if (keyPreset) {
   const presets = {
-    starter: { days: 7, accounts: 2, queries: 20, bypass: false, proxy: false, rpc: false, reply: false },
-    pro: { days: 30, accounts: 5, queries: 75, bypass: true, proxy: true, rpc: true, reply: false },
-    business: { days: 30, accounts: 15, queries: 150, bypass: true, proxy: true, rpc: true, reply: true },
+    starter: { days: 7, accounts: 10, queries: 20, bypass: false, proxy: false, rpc: false, reply: false },
+    pro: { days: 30, accounts: 25, queries: 75, bypass: true, proxy: true, rpc: true, reply: false },
+    business: { days: 30, accounts: 50, queries: 150, bypass: true, proxy: true, rpc: true, reply: true },
   };
   keyPreset.addEventListener('change', () => {
     const preset = presets[keyPreset.value];
