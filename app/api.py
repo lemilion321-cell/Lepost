@@ -353,6 +353,12 @@ class SignupIn(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     key: str = Field(min_length=4, max_length=64)
 
+    @validator('username')
+    def username_has_no_spaces(cls, value):
+        if any(character.isspace() for character in value):
+            raise ValueError('Username tidak boleh mengandung spasi')
+        return value
+
 
 class RedeemIn(BaseModel):
     key: str

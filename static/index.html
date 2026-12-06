@@ -74,7 +74,8 @@
       <form id="signup-form" class="stack" novalidate hidden>
         <div class="field">
           <label class="label" for="su-username">Username baru</label>
-          <input id="su-username" class="input" type="text" autocomplete="username" placeholder="Minimal 3 karakter">
+          <input id="su-username" class="input" type="text" autocomplete="username" placeholder="Minimal 3 karakter, tanpa spasi" aria-describedby="su-username-hint">
+          <p id="su-username-hint" class="hint">Tanpa spasi, contoh: tes1.</p>
         </div>
         <div class="field">
           <label class="label" for="su-password">Password</label>
@@ -721,6 +722,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=47"></script>
+  <script src="/static/app.js?v=48"></script>
 </body>
 </html>

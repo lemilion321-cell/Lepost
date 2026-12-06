@@ -210,10 +210,17 @@ async function submitSignup(e) {
   e.preventDefault();
   const btn = $('signup-btn'), err = $('signup-err');
   err.hidden = true;
+  const username = $('su-username').value;
+  if (/\s/u.test(username)) {
+    err.textContent = 'Username tidak boleh mengandung spasi. Contoh: tes1';
+    err.hidden = false;
+    $('su-username').focus();
+    return;
+  }
   btn.disabled = true; btn.textContent = 'Memproses...';
   try {
     const r = await api('/signup', { method: 'POST', body: JSON.stringify({
-      username: $('su-username').value.trim(),
+      username,
       password: $('su-password').value,
       key: $('su-key').value.trim(),
     })});
