@@ -340,6 +340,20 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["token_valid"])
 
 
+    def test_login_lockout_lasts_five_minutes(self):
+        ip = "203.0.113.76"
+        now = datetime.utcnow()
+        with patch('app.api.utcnow', return_value=now):
+            for _ in range(5):
+                record_failed_login(ip, self.db)
+            entry = self.db.query(LoginAttempt).filter_by(ip_address=ip).first()
+            self.assertEqual(entry.locked_until, now + timedelta(minutes=5))
+            with self.assertRaises(HTTPException) as error:
+                check_rate_limit(ip, self.db)
+            self.assertIn('5 menit', error.exception.detail)
+        with patch('app.api.utcnow', return_value=now + timedelta(minutes=5, seconds=1)):
+            check_rate_limit(ip, self.db)
+
     def test_repeated_login_lockouts_accumulate_and_persist_auto_ban(self):
         ip = "203.0.113.77"
         now = datetime.utcnow()

@@ -8,6 +8,7 @@ import os
 import re
 import ipaddress
 import logging
+import math
 import secrets
 import string
 from datetime import datetime, timedelta, timezone
@@ -540,7 +541,7 @@ def _load_blacklist(db: Session):
 # === PERSISTENT LOGIN RATE LIMIT ===
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 300
-RATE_LIMIT_LOCKOUT = 900
+RATE_LIMIT_LOCKOUT = 300
 AUTO_BAN_LOCKOUT_THRESHOLD = 3
 
 
@@ -559,7 +560,7 @@ def check_rate_limit(ip: str, db: Session = None):
         if not entry:
             return
         if entry.locked_until and now < entry.locked_until:
-            remaining = int((entry.locked_until - now).total_seconds() / 60) + 1
+            remaining = math.ceil((entry.locked_until - now).total_seconds() / 60)
             raise HTTPException(status_code=429, detail=f"Terlalu banyak percobaan. Coba lagi dalam {remaining} menit.")
         if (now - entry.first_attempt).total_seconds() > RATE_LIMIT_WINDOW:
             entry.count = 0
