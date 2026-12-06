@@ -242,6 +242,26 @@ def _get_ul(db: Session, uid: int) -> Optional[UserLicense]:
     return db.query(UserLicense).filter_by(user_id=uid).first()
 
 
+def _lock_license(db: Session, user: User) -> Optional[UserLicense]:
+    """Serialize quota checks with account deletion and license updates until commit."""
+    if db.get_bind().dialect.name == 'sqlite':
+        # SQLite ignores SELECT FOR UPDATE; a no-op write acquires its write lock.
+        db.query(UserLicense).filter_by(user_id=user.id).update(
+            {UserLicense.user_id: UserLicense.user_id}, synchronize_session=False
+        )
+    return (db.query(UserLicense).filter_by(user_id=user.id)
+            .populate_existing().with_for_update().first())
+
+
+def _lock_active_license(db: Session, user: User) -> UserLicense:
+    license_row = _lock_license(db, user)
+    if license_row is None:
+        raise HTTPException(403, "Kamu belum punya lisensi aktif. Hubungi admin.")
+    if _is_expired(license_row):
+        raise HTTPException(403, "Masa aktif lisensi kamu sudah habis. Perpanjang dulu.")
+    return license_row
+
+
 def _seconds_left(ul: Optional[UserLicense]) -> Optional[int]:
     if ul is None or ul.expires_at is None:
         return None
@@ -924,6 +944,12 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
         if result["error"] == 401:
             raise HTTPException(400, "Token ga valid / udah mati (401)")
         _discord_fail(result, "Gagal cek token")
+    if not user.is_admin:
+        ul = _lock_active_license(db, user)
+        if proxy and not ul.allow_proxy:
+            raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
+        if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
+            raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
     a = Account(
         owner_id=user.id, label=data.label.strip(),
         token_enc=_enc_token(token), proxy=proxy,
@@ -938,6 +964,8 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
 
 @router.delete("/accounts/{aid}")
 def del_account(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not user.is_admin:
+        _lock_license(db, user)
     acc = _get_account(db, aid, user)
     # Bug #2 fix: filter hanya query yang masih aktif/milik user ini,
     # bukan semua query dari semua user (termasuk soft-deleted / orphan)
@@ -1069,7 +1097,9 @@ def add_query(data: QueryIn, user: User = Depends(current_user), db: Session = D
     # cek lisensi aktif & hak fitur di sisi server (admin bebas)
     _require_active_license(db, user)
     if not user.is_admin:
-        ul = _get_ul(db, user.id)
+        ul = _lock_active_license(db, user)
+        # An account can be removed while this request is validating its input.
+        _check_targets(db, user, data.bypass_data)
         if data.query_type == "bypass" and (ul is None or not ul.allow_bypass):
             raise HTTPException(403, "Fitur Bypass belum aktif pada lisensi kamu.")
         if ul and ul.max_queries > 0:
