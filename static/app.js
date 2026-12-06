@@ -303,6 +303,11 @@ const lim = n => (n ? String(n) : '∞');
 function renderMe() {
   const m = state.me; if (!m) return;
   const b = $('hdr-lic');
+  const profileName = $('sidebar-profile-name'), profilePlan = $('sidebar-profile-plan');
+  if (profileName) profileName.textContent = m.discord_name || m.username;
+  const avatar = document.querySelector(".sidebar-profile-avatar");
+  if (avatar && /^\d+$/.test(m.discord_id || "") && /^(?:a_)?[a-f0-9]{32}$/.test(m.discord_avatar || "")) { avatar.textContent = ""; avatar.style.backgroundImage = `url(https://cdn.discordapp.com/avatars/${m.discord_id}/${m.discord_avatar}.png?size=64)`; avatar.style.backgroundSize = "cover"; }
+  if (profilePlan) profilePlan.textContent = m.is_admin ? 'Admin' : !m.has_license ? 'Belum ada paket' : m.expired ? 'Paket kedaluwarsa' : m.plan_name ? `Paket ${m.plan_name[0].toUpperCase() + m.plan_name.slice(1)}` : 'Paket aktif';
   if (m.is_admin || m.is_staff) {
     const navAdmin = $('nav-admin');
     if (navAdmin) navAdmin.hidden = false;
@@ -317,7 +322,7 @@ function renderMe() {
   b.hidden = false;
   const soon = m.seconds_left != null && m.seconds_left < 3 * 86400;
   b.className = 'pill ' + (m.expired ? 'pill-off' : soon ? 'pill-warn' : 'pill-on');
-  b.textContent = m.expired ? 'Masa aktif habis' : fmtLeft(m.seconds_left);
+  b.textContent = !m.has_license ? 'Belum ada paket' : m.expired ? 'Masa aktif habis' : fmtLeft(m.seconds_left);
 }
 
 function openLicense(opener) {
@@ -327,9 +332,12 @@ function openLicense(opener) {
   $('lic-info').innerHTML = m.is_admin
     ? row('Akun', esc(m.username) + ' (admin)')
     : row('Akun', esc(m.username))
-      + row('Sisa masa aktif', m.expired ? '<span style="color:#ffb4b4">Habis</span>' : esc(fmtLeft(m.seconds_left)))
+      + row('Paket', !m.has_license ? 'Belum ada paket' : m.expired ? 'Kedaluwarsa' : m.plan_name ? esc(m.plan_name[0].toUpperCase() + m.plan_name.slice(1)) : 'Aktif')
+      + (m.has_license ? row('Sisa masa aktif', m.expired ? 'Habis' : esc(fmtLeft(m.seconds_left)))
       + row('Akun Discord', `${m.accounts} / ${lim(m.max_accounts)}`)
-      + row('Query', `${m.queries} / ${lim(m.max_queries)}`);
+      + row('Jadwal', `${m.queries} / ${lim(m.max_queries)}`) : '');
+  const linkButton = $('discord-link');
+  if (linkButton) linkButton.hidden = Boolean(m.discord_id);
   $('lic-contact').innerHTML = state.contact
     ? '<h3 class="sub-h">Beli / perpanjang key</h3>' + contactHtml(state.contact)
     : '';
@@ -959,6 +967,7 @@ async function submitKey(e) {
     days: num('key-days', 30), count: num('key-count', 1),
     max_accounts: num('key-acc', 1), max_queries: num('key-ch', 1),
     note: $('key-note').value.trim(),
+    plan_name: $('key-preset').value || null,
     allow_bypass: $('key-bypass')?.checked ?? false,
     allow_dashboard: true,
     allow_proxy: $('key-proxy').checked,
@@ -1030,7 +1039,7 @@ async function loadAdminUsers(resetPage = false) {
     $('user-list').innerHTML = list.map(u => `
       <div class="acc-row col" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
-          <p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.username)}"> `}${esc(u.username)} <span class="muted">#${esc(String(u.id))}</span></p>
+          <p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.username)}"> `}${esc(u.discord_name || u.username)} <span class="muted">#${esc(String(u.id))}</span>${u.discord_id ? ` <span class="muted">Discord ID: ${esc(u.discord_id)}</span>` : ""}</p>
           <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
         <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_proxy ? ' · Proxy' : ''}${u.allow_rpc ? ' · Custom RPC' : ''}${u.allow_auto_reply ? ' · Auto Reply' : ''}</p>
@@ -1045,6 +1054,7 @@ async function loadAdminUsers(resetPage = false) {
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
         </div>
         <div class="user-edit-form" id="user-edit-${u.id}" hidden style="margin-top:8px">
+        <label class="label">Pilih paket <select class="input" data-user-preset><option value="">Atur sendiri</option><option value="starter">Starter</option><option value="pro">Pro</option><option value="business">Business</option></select></label>
         <div class="two-col">
           <input class="input" data-f="days" type="number" inputmode="numeric" placeholder="+/- hari" aria-label="Tambah hari">
           <input class="input" data-f="pw" type="text" autocomplete="off" placeholder="Password baru" aria-label="Password baru">
@@ -1065,6 +1075,20 @@ async function loadAdminUsers(resetPage = false) {
     updateAdminPager('user', _adminUserPage, _adminUserPages, result.total || 0);
   } catch (e) { toast(e.message, true); }
 }
+
+document.addEventListener('change', event => {
+  const select = event.target.closest('[data-user-preset]');
+  if (!select || !select.value) return;
+  const row = select.closest('[data-uid]');
+  const plans = {
+    starter: {days:7, acc:10, ch:20, bypass:false, proxy:false, rpc:false, auto_reply:false},
+    pro: {days:30, acc:25, ch:75, bypass:true, proxy:true, rpc:true, auto_reply:false},
+    business: {days:30, acc:50, ch:150, bypass:true, proxy:true, rpc:true, auto_reply:true}
+  };
+  const plan = plans[select.value];
+  for (const name of ['days','acc','ch']) row.querySelector(`[data-f="${name}"]`).value = plan[name];
+  for (const name of ['bypass','proxy','rpc','auto_reply']) row.querySelector(`[data-f="${name}"]`).checked = plan[name];
+});
 
 function changeAdminUserPage(delta) {
   const next = _adminUserPage + delta;
@@ -1089,6 +1113,7 @@ async function saveUser(id, el) {
   const v = f => row.querySelector(`[data-f="${f}"]`).value.trim();
   const body = {};
   if (v('days') !== '') body.add_days = parseInt(v('days'), 10);
+  if (row.querySelector('[data-user-preset]')?.value) { body.allow_dashboard = true; body.plan_name = row.querySelector('[data-user-preset]').value; }
   if (v('acc')  !== '') body.max_accounts = parseInt(v('acc'), 10);
   if (v('ch')   !== '') body.max_queries  = parseInt(v('ch'), 10);
   if (v('pw')   !== '') body.new_password  = v('pw');
@@ -3035,7 +3060,30 @@ async function boot() {
   }), 15000);
   setInterval(loadBroadcastBanner, 15000);
 }
-boot();
+async function startDiscord(link) {
+  try {
+    const response = await api(link ? '/auth/discord/link' : '/auth/discord/start', {method:'POST'});
+    if (!response.url || !response.url.startsWith('https://discord.com/oauth2/authorize?')) throw new Error('Alamat Discord tidak valid.');
+    location.assign(response.url);
+  } catch (error) { toast(error.message, true); }
+}
+$('discord-login')?.addEventListener('click', () => startDiscord(false));
+$('discord-link')?.addEventListener('click', () => startDiscord(true));
+async function startApp() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('discord') === 'complete') {
+    history.replaceState(null, '', '/dashboard');
+    try {
+      const response = await fetch('/api/auth/discord/complete', {method:'POST', headers:{'Content-Type':'application/json'}});
+      if (!response.ok) throw new Error('Login Discord belum berhasil. Silakan coba lagi.');
+      const result = await response.json();
+      state.token = result.token;
+      localStorage.setItem('token', result.token);
+    } catch (err) { toast(err.message, true); }
+  }
+  boot();
+}
+startApp();
 
 // === BLACKLIST IP ===
 async function loadBlacklist() {

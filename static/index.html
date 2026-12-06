@@ -58,6 +58,8 @@
 
     <div id="auth-card" class="login-card" scroll-margin-top="16px">
       <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Sudah punya akun? Masuk untuk melihat jadwalmu. Pengguna baru bisa daftar dengan key dari owner.</p></div>
+      <button type="button" class="btn btn-primary btn-block" id="discord-login">Masuk dengan Discord</button>
+      <p class="hint">Sudah punya akun LePost? Masuk dengan username dan password dahulu, lalu hubungkan Discord dari profil.</p>
       <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
         <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
         <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
@@ -214,6 +216,7 @@
       </ul>
     </nav>
     <div class="sidebar-footer">
+      <button type="button" class="sidebar-profile" data-act="open-lic" aria-label="Lihat informasi akun dan paket"><span class="sidebar-profile-avatar" aria-hidden="true">●</span><span class="sidebar-profile-text"><strong id="sidebar-profile-name">Akun</strong><small id="sidebar-profile-plan">Memuat paket...</small></span></button>
       <span id="sidebar-status" class="pill pill-off"><span id="sidebar-status-t">Memuat</span></span>
     </div>
   </aside>
@@ -666,6 +669,7 @@
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-lic-title">
     <div class="dlg-head"><h2 id="dlg-lic-title" class="dlg-title">Lisensi Kamu</h2><button type="button" class="btn btn-icon" data-act="close" data-dialog="dlg-lic" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div id="lic-info" class="acc-list"></div>
+    <button type="button" class="btn btn-ghost" id="discord-link" hidden>Hubungkan Discord</button>
     <form id="form-redeem" class="acc-form">
       <h3>Perpanjang / upgrade</h3>
       <div class="field"><label class="label" for="redeem-key">Masukkan key baru</label><input id="redeem-key" class="input" autocomplete="off" autocapitalize="characters" placeholder="LP-XXXX-XXXX-XXXX-XXXX"></div>

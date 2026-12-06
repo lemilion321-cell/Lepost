@@ -325,13 +325,20 @@ def _require_feature(db: Session, user: User, feature: str):
 
 
 def _user_out(u: User, db: Session) -> dict:
+    from app.discord_oauth import DiscordIdentity, UserPlan
+    plan = db.get(UserPlan, u.id)
+    identity = db.query(DiscordIdentity).filter_by(user_id=u.id).first()
     ul = _get_ul(db, u.id)
     sec = _seconds_left(ul)
     return {
         "id": u.id,
         "username": u.username,
+        "discord_name": identity.display_name if identity else "",
+        "discord_id": identity.discord_id if identity else "",
+        "discord_avatar": identity.avatar if identity else "",
         "is_admin": u.is_admin,
         "has_license": ul is not None,
+        "plan_name": plan.name if plan and ul else "",
         "expired": _is_expired(ul),
         "seconds_left": sec,
         "expires_at": _iso(ul.expires_at) if ul else None,
@@ -425,6 +432,7 @@ class QueryPatch(BaseModel):
 
 
 class KeyIn(BaseModel):
+    plan_name: Optional[Literal["starter", "pro", "business"]] = None
     days: int = Field(default=30, ge=1, le=3650)
     count: int = Field(default=1, ge=1, le=100)
     max_accounts: int = Field(default=1, ge=0)
@@ -467,6 +475,7 @@ class SupportTicketPatch(BaseModel):
 
 
 class UserPatch(BaseModel):
+    plan_name: Optional[Literal["starter", "pro", "business"]] = None
     add_days: Optional[int] = None
     new_password: Optional[str] = Field(default=None, min_length=6)
     max_accounts: Optional[int] = Field(default=None, ge=0)
@@ -541,6 +550,9 @@ def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
         allow_dashboard=lic.allow_dashboard,
         allow_proxy=lic.allow_proxy, allow_rpc=lic.allow_rpc, allow_auto_reply=lic.allow_auto_reply,
     ))
+    from app.discord_oauth import LicensePlan, set_user_plan
+    label = db.get(LicensePlan, lic.id)
+    if label: set_user_plan(db, u.id, label.name)
     db.commit()
     reset_rate_limit(client_ip, db)
     return {"token": make_token(u)}
@@ -722,6 +734,11 @@ def redeem(inp: RedeemIn, user: User = Depends(current_user), db: Session = Depe
         ))
     lic.used_by = user.id
     lic.used_at = now
+    db.flush()
+    from app.discord_oauth import LicensePlan, set_user_plan, matches_plan
+    label = db.get(LicensePlan, lic.id)
+    current_license = _get_ul(db, user.id)
+    set_user_plan(db, user.id, label.name if label and matches_plan(current_license, label.name) else None)
     db.commit()
     return {"ok": True}
 
@@ -1766,6 +1783,11 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
 @router.post("/admin/keys")
 def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user, db)
+    from app.discord_oauth import LicensePlan, PLANS
+    if inp.plan_name:
+        actual = (inp.days, inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_proxy, inp.allow_rpc, inp.allow_auto_reply)
+        if actual != PLANS[inp.plan_name]:
+            raise HTTPException(400, "Pengaturan key tidak cocok dengan paket yang dipilih.")
     created = []
     for _ in range(inp.count):
         # Bug #4 fix: kalau semua 10 attempt bentrok, raise error — jangan
@@ -1787,6 +1809,8 @@ def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Sessio
             allow_proxy=inp.allow_proxy, allow_rpc=inp.allow_rpc, allow_auto_reply=inp.allow_auto_reply,
         )
         db.add(lic)
+        db.flush()
+        if inp.plan_name: db.add(LicensePlan(license_id=lic.id, name=inp.plan_name))
         created.append(k)
     _write_audit(db, user, "license_keys_generated", "license", None, {
         "count": len(created), "days": inp.days, "max_accounts": inp.max_accounts,
@@ -1888,7 +1912,8 @@ def admin_list_users_paginated(
     term = search.strip()[:100]
     if term:
         like = f"%{term}%"
-        conditions = [User.username.ilike(like)]
+        from app.discord_oauth import DiscordIdentity
+        conditions = [User.username.ilike(like), User.id.in_(db.query(DiscordIdentity.user_id).filter(or_(DiscordIdentity.display_name.ilike(like), DiscordIdentity.discord_id.ilike(like))))]
         if term.isdigit():
             conditions.append(User.id == int(term))
         key_user_ids = db.query(License.used_by).filter(
@@ -1997,6 +2022,13 @@ def admin_patch_user(uid: int, inp: UserPatch, user: User = Depends(current_user
             value = getattr(inp, feature)
             if value is not None:
                 setattr(ul, feature, value)
+    from app.discord_oauth import set_user_plan, matches_plan
+    if inp.plan_name:
+        if inp.add_days is None or inp.add_days <= 0 or not ul or not matches_plan(ul, inp.plan_name):
+            raise HTTPException(400, "Paket tidak cocok dengan durasi, limit, atau fitur yang dipilih.")
+        set_user_plan(db, uid, inp.plan_name)
+    elif ul and any(value is not None for value in (inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_proxy, inp.allow_rpc, inp.allow_auto_reply)):
+        set_user_plan(db, uid, None)
     # Removing Bypass entitlement must also stop existing Bypass workers.
     if inp.allow_bypass is False:
         owned = _owned_ids(db, target)
@@ -2059,6 +2091,10 @@ def admin_del_user(uid: int, user: User = Depends(current_user), db: Session = D
         db.query(AutoReplySetting).filter_by(account_id=a.id).delete(synchronize_session=False)
         db.delete(a)
     # Remove staff assignment and anonymize internal note references before deleting the account.
+    from app.discord_oauth import DiscordIdentity, DiscordLoginState, UserPlan
+    db.query(UserPlan).filter_by(user_id=uid).delete(synchronize_session=False)
+    db.query(DiscordLoginState).filter_by(user_id=uid).delete(synchronize_session=False)
+    db.query(DiscordIdentity).filter_by(user_id=uid).delete(synchronize_session=False)
     db.query(AdminStaff).filter_by(user_id=uid).delete(synchronize_session=False)
     db.query(AdminNote).filter_by(user_id=uid).update({AdminNote.user_id: None}, synchronize_session=False)
     db.query(AdminNote).filter_by(author_id=uid).update({AdminNote.author_id: None}, synchronize_session=False)
@@ -2142,6 +2178,8 @@ def admin_revoke_premium(uid: int, user: User = Depends(current_user), db: Sessi
     if license_row is None:
         raise HTTPException(409, "Pelanggan sudah tidak memiliki lisensi.")
     db.delete(license_row)
+    from app.discord_oauth import set_user_plan
+    set_user_plan(db, uid, None)
     _write_audit(db, user, "premium_revoked", "user", uid, {})
     db.commit()
     return {"ok": True}
@@ -2156,6 +2194,8 @@ def admin_revoke_key(kid: int, user: User = Depends(current_user), db: Session =
     if lic.used_by is not None or lic.used_at is not None:
         raise HTTPException(409, "Key sudah dipakai dan disimpan dalam riwayat.")
     _write_audit(db, user, "license_key_revoked", "license", kid, {"used_by": lic.used_by})
+    from app.discord_oauth import LicensePlan
+    db.query(LicensePlan).filter_by(license_id=lic.id).delete(synchronize_session=False)
     db.delete(lic)
     db.commit()
     return {"ok": True}

@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.auth import hash_pw
+from app.discord_oauth import router as discord_oauth_router
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
 from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
 from config import BASE_DIR, ADMIN_PASSWORD, TOKEN_ENC_KEY
@@ -329,6 +330,7 @@ async def security_headers(request, call_next):
     return response
 
 app.include_router(router, prefix="/api")
+app.include_router(discord_oauth_router, prefix="/api")
 app.include_router(auto_reply_router, prefix="/api")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 

@@ -68,3 +68,29 @@ python run.py
 | GET    | `/api/admin/broadcast`     | Admin      | Lihat broadcast aktif         |
 | POST   | `/api/admin/broadcast`     | Admin      | Set broadcast baru            |
 | DELETE | `/api/admin/broadcast`     | Admin      | Hapus broadcast               |
+
+### Discord sign-in (optional)
+
+Register an OAuth2 application in the Discord Developer Portal. Add the exact
+redirect URI `https://lepost.my.id/api/auth/discord/callback`. Set the following
+in the server's private systemd environment file, using the application's real
+client secret (do not commit it or send it in chat):
+
+```
+DISCORD_OAUTH_CLIENT_ID=1579173846613884962
+DISCORD_OAUTH_CLIENT_SECRET=<set privately on the server>
+DISCORD_OAUTH_REDIRECT_URI=https://lepost.my.id/api/auth/discord/callback
+```
+
+The application requests only `identify`. An existing customer must first sign
+in with their original credentials and use **Hubungkan Discord** in the profile.
+A Discord identity already linked to another account cannot be linked again.
+A newly signed-in identity starts without a license and can redeem a key. Admins
+can search for a Discord display name or ID and set a preset in the user editor.
+New preset keys and admin assignments retain their package name. Older licenses
+without a recorded package name show a generic label instead of guessing.
+
+The database role must be able to create the new `discord_login_identities`, `discord_login_states`, `license_plan_labels`, and
+`user_plan_labels` tables during startup. Take a verified backup and test
+in a staging database before deployment. Keep the existing password login for
+customers who have not linked Discord yet.
