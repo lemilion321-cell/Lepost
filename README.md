@@ -47,7 +47,7 @@ python run.py
 1. **User** masuk melalui Discord.
 2. **Admin** dapat menetapkan paket atau membuat key di Panel Admin.
 3. **User** dapat memasukkan key melalui profil di dashboard.
-4. Pemilik akun lama dapat masuk dengan username dan password lalu menghubungkan Discord dari profil.
+4. Sebelum mengganti versi lama, admin menghubungkan Discord dari profil dan menguji login Discord di database yang akan dipakai.
 
 ## Endpoint baru yang ditambahkan
 
@@ -83,8 +83,8 @@ DISCORD_OAUTH_CLIENT_SECRET=<set privately on the server>
 DISCORD_OAUTH_REDIRECT_URI=https://lepost.my.id/api/auth/discord/callback
 ```
 
-The application requests only `identify`. An existing customer must first sign
-in with their original credentials and use **Hubungkan Discord** in the profile.
+The application requests only `identify`. Before migration, existing users
+sign in with their original credentials and use **Hubungkan Discord** in the profile.
 A Discord identity already linked to another account cannot be linked again.
 A newly signed-in identity starts without a license and can redeem a key. Admins
 can search for a Discord display name or ID and set a preset in the user editor.
@@ -93,5 +93,7 @@ without a recorded package name show a generic label instead of guessing.
 
 The database role must be able to create the new `discord_login_identities`, `discord_login_states`, `license_plan_labels`, and
 `user_plan_labels` tables during startup. Take a verified backup and test
-in a staging database before deployment. Keep the existing password login for
-customers who have not linked Discord yet.
+in a staging database before deployment. The landing page uses Discord login.
+The legacy password endpoint is disabled once OAuth is configured and an active
+admin has linked Discord. Link and test the admin account in each environment
+before deploying the Discord-only landing page.
