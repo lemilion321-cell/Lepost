@@ -269,7 +269,7 @@ function renderMe() {
   if (!b) return;
   b.hidden = false;
   const soon = m.seconds_left != null && m.seconds_left < 3 * 86400;
-  b.className = 'pill ' + (m.expired ? 'pill-off' : soon ? 'pill-warn' : 'pill-on');
+  b.className = 'pill ' + (!m.has_license || m.expired ? 'pill-off' : soon ? 'pill-warn' : 'pill-on');
   b.textContent = !m.has_license ? 'Belum ada paket' : m.expired ? 'Masa aktif habis' : fmtLeft(m.seconds_left);
 }
 
@@ -1322,6 +1322,11 @@ function openDialog(id, opener) {
     toast('Akun kamu disuspend. Hubungi owner.', true);
     return;
   }
+  const protectedDialog = {'dlg-add-acc': 'accounts', 'dlg-post': 'posts', 'dlg-bypass': 'bypass'}[id];
+  if (protectedDialog && tabLocked(protectedDialog)) {
+    openLicense(opener);
+    return;
+  }
   const d = $(id); if (!d) return;
   state.openers[id] = opener || document.activeElement;
   d.hidden = false;
@@ -1467,6 +1472,13 @@ function navigate(tab, push = true) {
   if (push) history.pushState(null, '', '/' + tab);
   showTab(tab);
 }
+function tabLocked(tab) {
+  if (state.me?.is_admin) return false;
+  const feature = {bypass: 'allow_bypass', 'auto-reply': 'allow_auto_reply', rpc: 'allow_rpc'}[tab];
+  const paid = ['dashboard', 'accounts', 'posts', 'bypass', 'auto-reply', 'rpc', 'logs'].includes(tab);
+  return paid && (!state.me?.has_license || state.me.expired || (feature && !state.me[feature]));
+}
+
 function showTab(tab) {
   if (tab === 'support' && !state.me?.is_suspended &&
       (state.me?.is_admin || state.me?.admin_permissions?.includes('support.manage'))) {
@@ -1481,15 +1493,14 @@ function showTab(tab) {
     $('suspend-notice').hidden = false;
   }
   if (tab !== 'posts') $('filter-auto').open = false;
-  const feature = { 'auto-reply': 'allow_auto_reply', rpc: 'allow_rpc' }[tab];
-  const locked = feature && !state.me?.is_admin && state.me?.[feature] === false;
+  const locked = tabLocked(tab);
   const section = document.querySelector(`[data-view="${tab}"]`);
-  if (section && feature) {
+  if (section) {
     let notice = section.querySelector('.feature-locked');
     if (!notice) {
       notice = document.createElement('div');
       notice.className = 'notice exp-banner feature-locked';
-      notice.innerHTML = '<p class="notice-title">Fitur terkunci</p><p class="notice-msg">Fitur ini belum termasuk paket kamu. Hubungi owner untuk upgrade atau masukkan key baru.</p><button type="button" class="btn btn-primary" data-act="open-lic">Upgrade paket</button>';
+      notice.innerHTML = '<p class="notice-title">Fitur terkunci</p><p class="notice-msg">Aktifkan paket yang mencakup fitur ini untuk melanjutkan.</p><button type="button" class="btn btn-primary" data-act="open-lic">Aktifkan paket</button>';
       section.prepend(notice);
     }
     notice.hidden = !locked;
@@ -1505,7 +1516,7 @@ function showTab(tab) {
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  if (!state.me?.is_suspended) loadStats();
+  if (!state.me?.is_suspended && !tabLocked('dashboard')) loadStats();
   if (!locked) loadView(tab);
 }
 window.addEventListener('popstate', () => {
@@ -1514,6 +1525,7 @@ window.addEventListener('popstate', () => {
 });
 
 function loadView(tab) {
+  if (tabLocked(tab)) return;
   if (tab === 'dashboard') return Promise.all([loadActivity(), loadDashQueries(), loadDashLogs()]);
   if (tab === 'logs') return loadLogs();
   if (tab === 'support') return loadSupportTickets();
@@ -1527,11 +1539,11 @@ function refreshNow() {
   // Jangan render ulang tab admin dari polling umum 10 detik.
   // Tab admin punya pemuatan sendiri; Monitoring juga punya timer khusus.
   if (currentRoute() === 'admin' || currentRoute() === 'auto-reply') return;
-  if (!state.me?.is_suspended) loadStats();
+  if (!state.me?.is_suspended && !tabLocked('dashboard')) loadStats();
   // Bug #8 fix: loadAccounts tidak dipanggil di refreshNow sehingga daftar akun
   // di state.accounts bisa stale kalau akun diedit dari tab lain atau token diganti.
   // refreshCurrent memanggil refreshNow, jadi loadAccounts ikut terpanggil tiap interval.
-  if (!state.me?.is_suspended) loadAccounts();
+  if (!state.me?.is_suspended && !tabLocked('accounts')) loadAccounts();
   return loadView(currentRoute());
 }
 function refreshCurrent() {
@@ -2993,33 +3005,19 @@ async function boot() {
       showTab('support');
       return;
     }
-    // Bypass: tab tetap muncul, lock konten kalau tidak allow
-    if (!state.me.allow_bypass) {
-      const sec = document.querySelector('[data-view="bypass"]');
-      if (sec) sec.innerHTML =
-        '<div class="notice exp-banner" style="margin:24px 16px;border-color:#f59e0b">' +
-        '<p class="notice-title" style="color:#f59e0b">Fitur Terkunci</p>' +
-        '<p class="notice-msg">Fitur Bypass belum aktif. Hubungi owner untuk upgrade.</p><button type="button" class="btn btn-primary" data-act="open-lic">Upgrade paket</button>' +
-        '</div>';
-    }
-
-  }
-  if (state.me && state.me.expired) {
-    const main = $('main');
-    if (main) main.innerHTML =
-      '<div class="notice exp-banner"><p class="notice-title">Masa aktif habis</p>' +
-      '<p class="notice-msg">Masukkan key baru atau hubungi owner buat perpanjang.</p>' +
-      '<button type="button" class="btn btn-primary" data-act="open-lic" style="margin-top:10px">Perpanjang sekarang</button></div>';
-    openLicense();
-    return;
   }
   showTab(currentRoute());
-  if (!['accounts', 'rpc'].includes(currentRoute())) loadAccounts();
+  if (!tabLocked('accounts') && !['accounts', 'rpc'].includes(currentRoute())) loadAccounts();
   loadBroadcastBanner();
   state.refreshTimer   = setInterval(refreshCurrent, REFRESH_MS);
   state.countdownTimer = setInterval(tickCountdown, 1000);
   setInterval(() => api('/me').then(m => {
     const wasExpired = state.me?.expired;
+    const previousLicense = state.me?.has_license;
+    const previousBypass = state.me?.allow_bypass;
+    const previousRpc = state.me?.allow_rpc;
+    const previousReply = state.me?.allow_auto_reply;
+    const previousAdmin = state.me?.is_admin;
     const wasSuspended = state.me?.is_suspended;
     state.me = m;
     renderMe();
@@ -3031,16 +3029,10 @@ async function boot() {
       return;
     }
     if (wasSuspended) { location.reload(); return; }
-    // Lisensi baru saja habis saat user sedang aktif pakai — tampilkan layar expired
-    if (m.expired && !wasExpired) {
-      clearInterval(state.refreshTimer);
-      clearInterval(state.countdownTimer);
-      const main = $('main');
-      if (main) main.innerHTML =
-        '<div class="notice exp-banner"><p class="notice-title">Masa aktif habis</p>' +
-        '<p class="notice-msg">Masukkan key baru atau hubungi owner buat perpanjang.</p>' +
-        '<button type="button" class="btn btn-primary" data-act="open-lic" style="margin-top:10px">Perpanjang sekarang</button></div>';
-      openLicense();
+    if (m.has_license !== previousLicense || m.expired !== wasExpired ||
+        m.allow_bypass !== previousBypass || m.allow_rpc !== previousRpc ||
+        m.allow_auto_reply !== previousReply || m.is_admin !== previousAdmin) {
+      showTab(currentRoute());
     }
   }).catch(() => {
     // api() sudah handle 401 dengan memanggil logout() langsung, abaikan error lain
