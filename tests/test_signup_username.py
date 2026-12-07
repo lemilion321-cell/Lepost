@@ -2,10 +2,16 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.api import LoginIn, SignupIn
+from app.api import LoginIn, SignupIn, signup
+from fastapi import HTTPException
 
 
 class SignupUsernameTests(unittest.TestCase):
+    def test_legacy_self_signup_is_disabled(self):
+        with self.assertRaises(HTTPException) as exc:
+            signup()
+        self.assertEqual(exc.exception.status_code, 410)
+
     def test_new_usernames_with_whitespace_are_rejected(self):
         for username in ('tes 1', ' tes1', 'tes1 ', 'tes\t1', 'tes\u00a01'):
             with self.subTest(username=username), self.assertRaises(ValidationError):

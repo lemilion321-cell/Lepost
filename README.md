@@ -44,16 +44,17 @@ python run.py
 
 ## Alur daftar user baru
 
-1. **Admin** buat key di Panel Admin > tab Key
-2. **User** buka halaman, klik "Daftar pakai key", isi username/password/key
-3. Masa aktif langsung aktif sesuai key
+1. **User** masuk melalui Discord.
+2. **Admin** dapat menetapkan paket atau membuat key di Panel Admin.
+3. **User** dapat memasukkan key melalui profil di dashboard.
+4. Pemilik akun lama dapat masuk dengan username dan password lalu menghubungkan Discord dari profil.
 
 ## Endpoint baru yang ditambahkan
 
 | Method | Path                       | Siapa      | Fungsi                        |
 |--------|----------------------------|------------|-------------------------------|
 | GET    | `/api/public`              | Publik     | Kontak owner dari env         |
-| POST   | `/api/signup`              | Publik     | Daftar dengan key             |
+| POST   | `/api/signup`              | Publik     | Tidak tersedia (410)          |
 | GET    | `/api/me`                  | User login | Profil + masa aktif + limit   |
 | POST   | `/api/redeem`              | User login | Perpanjang / upgrade key      |
 | GET    | `/api/broadcast`           | User login | Baca broadcast aktif dari admin|

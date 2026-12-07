@@ -60,12 +60,8 @@
       <div class="auth-heading"><h2>Selamat datang di LePost</h2><p>Masuk untuk mengelola jadwal dan paket kamu.</p></div>
       <button type="button" class="btn btn-primary btn-block" id="discord-login">Masuk dengan Discord</button>
       <details class="legacy-auth" id="legacy-auth">
-        <summary>Masuk dengan akun LePost lama</summary>
+        <summary>Masuk akun lama / admin</summary>
         <p class="hint">Masuk dengan username dan password lama, lalu hubungkan Discord dari profil.</p>
-      <div class="seg auth-seg" role="group" aria-label="Pilih masuk atau daftar">
-        <button type="button" data-auth="login" aria-pressed="true">Masuk</button>
-        <button type="button" data-auth="signup" aria-pressed="false">Daftar pakai key</button>
-      </div>
       <form id="login-form" class="stack" novalidate>
         <div class="field">
           <label class="label" for="username">Username</label>
@@ -77,24 +73,6 @@
         </div>
         <p id="login-err" class="notice-inline" role="alert" hidden></p>
         <button id="login-btn" type="submit" class="btn btn-primary btn-block">Masuk</button>
-      </form>
-      <form id="signup-form" class="stack" novalidate hidden>
-        <div class="field">
-          <label class="label" for="su-username">Username baru</label>
-          <input id="su-username" class="input" type="text" autocomplete="username" placeholder="Minimal 3 karakter, tanpa spasi" aria-describedby="su-username-hint">
-          <p id="su-username-hint" class="hint">Tanpa spasi, contoh: tes1.</p>
-        </div>
-        <div class="field">
-          <label class="label" for="su-password">Password</label>
-          <input id="su-password" class="input" type="password" autocomplete="new-password" placeholder="Minimal 6 karakter">
-        </div>
-        <div class="field">
-          <label class="label" for="su-key">Key dari owner</label>
-          <input id="su-key" class="input" type="text" autocomplete="off" autocapitalize="characters" placeholder="LP-XXXX-XXXX-XXXX-XXXX">
-        </div>
-        <p id="signup-err" class="notice-inline" role="alert" hidden></p>
-        <button id="signup-btn" type="submit" class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
-        <p class="hint">Belum punya key? <a href="/paket" data-landing-route>Pilih paket dulu.</a></p>
       </form>
       </details>
     </div>
@@ -140,14 +118,14 @@
     <h2 class="land-h2">Mulai jadwal pertamamu</h2>
     <ol class="steps">
       <li class="step"><span class="step-n">1</span><div><h3>Pesan key</h3><p>Pilih paket, lalu hubungi owner lewat WhatsApp untuk membeli key aktivasi.</p></div></li>
-      <li class="step"><span class="step-n">2</span><div><h3>Aktifkan akun LePost</h3><p>Buka “Daftar pakai key”, buat username dan password, lalu masukkan key dari owner.</p></div></li>
+      <li class="step"><span class="step-n">2</span><div><h3>Masuk dan aktifkan paket</h3><p>Masuk dengan Discord, lalu masukkan key dari owner melalui profil di dashboard.</p></div></li>
       <li class="step"><span class="step-n">3</span><div><h3>Jalankan Auto Post</h3><p>Tambahkan akun Discord, pilih channel, tulis pesan, lalu atur jeda dan mulai pengiriman.</p></div></li>
     </ol>
   </section>
 
   <section id="faq" class="land-sec purchase-faq" aria-labelledby="faq-title">
     <h2 id="faq-title" class="land-h2">Sebelum pilih paket</h2>
-    <details><summary>Bagaimana cara mendapatkan key setelah membeli?</summary><p>Hubungi owner lewat kontak di bawah untuk memesan key dan menanyakan cara pengirimannya. Setelah mendapat key, gunakan tab “Daftar pakai key” untuk membuat akun.</p></details>
+    <details><summary>Bagaimana cara mendapatkan key setelah membeli?</summary><p>Hubungi owner lewat kontak di bawah untuk memesan key dan menanyakan cara pengirimannya. Setelah mendapat key, masuk dengan Discord dan masukkan key melalui profil di dashboard.</p></details>
     <details><summary>Bagaimana cara memperpanjang paket?</summary><p>Hubungi owner sebelum masa aktif habis untuk menanyakan paket dan langkah perpanjangan yang tersedia.</p></details>
     <details><summary>Kalau ada kendala, hubungi siapa?</summary><p>Hubungi owner lewat WhatsApp, Telegram, atau Discord di bawah. Kamu juga bisa membuat tiket bantuan dari dashboard.</p></details>
     <details><summary>Bagaimana cara memilih paket?</summary><p>Hitung akun Discord dan channel yang mau kamu kelola. Bandingkan dengan batas tiap paket di atas, lalu hubungi owner untuk mendapatkan key.</p></details>
@@ -732,6 +710,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=53"></script>
+  <script src="/static/app.js?v=54"></script>
 </body>
 </html>

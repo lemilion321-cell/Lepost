@@ -517,45 +517,10 @@ def register(inp: RegisterIn, user: User = Depends(current_user), db: Session = 
 
 
 @router.post("/signup")
-def signup(inp: SignupIn, request: Request, db: Session = Depends(get_db)):
-    """Daftar mandiri pakai key dari admin."""
-    client_ip = _client_ip(request)
-    # Rate limit: cegah brute-force key / spam akun
-    check_rate_limit(client_ip, db)
-    # Bug #1 fix: SELECT FOR UPDATE untuk hindari race condition dua request
-    # dengan username berbeda tapi key sama lolos cek used_by bersamaan
-    lic = db.query(License).filter_by(key=inp.key.upper()).with_for_update().first()
-    if not lic:
-        record_failed_login(client_ip, db)
-        raise HTTPException(400, "Key tidak ditemukan")
-    if lic.used_by:
-        record_failed_login(client_ip, db)
-        raise HTTPException(400, "Key sudah dipakai")
-    if db.query(User).filter_by(username=inp.username).first():
-        record_failed_login(client_ip, db)
-        raise HTTPException(400, "Username sudah dipakai")
-    u = User(username=inp.username, password_hash=hash_pw(inp.password))
-    db.add(u)
-    db.flush()
-    # tandai key terpakai
-    lic.used_by = u.id
-    lic.used_at = utcnow()
-    # buat lisensi user
-    db.add(UserLicense(
-        user_id=u.id,
-        expires_at=utcnow() + timedelta(days=lic.days),
-        max_accounts=lic.max_accounts,
-        max_queries=lic.max_queries,
-        allow_bypass=lic.allow_bypass,
-        allow_dashboard=lic.allow_dashboard,
-        allow_proxy=lic.allow_proxy, allow_rpc=lic.allow_rpc, allow_auto_reply=lic.allow_auto_reply,
-    ))
-    from app.discord_oauth import LicensePlan, set_user_plan
-    label = db.get(LicensePlan, lic.id)
-    if label: set_user_plan(db, u.id, label.name)
-    db.commit()
-    reset_rate_limit(client_ip, db)
-    return {"token": make_token(u)}
+def signup():
+    """Legacy username signup is retired; existing password logins remain available."""
+    raise HTTPException(410, "Pendaftaran akun baru menggunakan Discord. Masukkan key setelah masuk.")
+
 
 
 

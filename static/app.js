@@ -198,49 +198,6 @@ async function submitLogin(e) {
   }
 }
 
-function setAuthTab(tab) {
-  const login = tab === 'login';
-  $('login-form').hidden = !login;
-  $('signup-form').hidden = login;
-  document.querySelectorAll('[data-auth]').forEach(b =>
-    b.setAttribute('aria-pressed', String(b.dataset.auth === tab)));
-}
-
-async function submitSignup(e) {
-  e.preventDefault();
-  const btn = $('signup-btn'), err = $('signup-err');
-  err.hidden = true;
-  const username = $('su-username').value;
-  if (/\s/u.test(username)) {
-    err.textContent = 'Username tidak boleh mengandung spasi. Contoh: tes1';
-    err.hidden = false;
-    $('su-username').focus();
-    return;
-  }
-  btn.disabled = true; btn.textContent = 'Memproses...';
-  try {
-    const r = await api('/signup', { method: 'POST', body: JSON.stringify({
-      username,
-      password: $('su-password').value,
-      key: $('su-key').value.trim(),
-    })});
-    if (!r.token) throw new Error('Respons daftar tidak valid.');
-    localStorage.setItem('token', r.token);
-    state.token = r.token;
-    const vl = document.getElementById('view-login');
-    if (vl) vl.hidden = true;
-    const app = document.getElementById('app');
-    if (app) app.hidden = false;
-    navigate('dashboard');
-    boot();
-  } catch (ex) {
-    err.textContent = 'Daftar gagal: ' + ex.message;
-    err.hidden = false;
-  } finally {
-    btn.disabled = false; btn.textContent = 'Daftar & Masuk';
-  }
-}
-
 const CONTACT_ICONS = {
   WhatsApp: `<svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.129.558 4.126 1.533 5.857L.057 23.857a.5.5 0 0 0 .619.633l6.19-1.63A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.861 0-3.609-.5-5.112-1.374l-.363-.214-3.76.991 1.009-3.68-.234-.381A9.943 9.943 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>`,
   Telegram: `<svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.293 13.69l-2.981-.934c-.648-.204-.66-.648.136-.961l11.647-4.491c.54-.194 1.012.13.799.917z"/></svg>`,
@@ -2920,12 +2877,9 @@ document.addEventListener('click', e => {
 
 /* ───────── wiring form & nav ───────── */
 $('login-form')?.addEventListener('submit', submitLogin);
-$('signup-form')?.addEventListener('submit', submitSignup);
 $('form-key')?.addEventListener('submit', submitKey);
 $('form-redeem')?.addEventListener('submit', submitRedeem);
 $('form-broadcast')?.addEventListener('submit', submitBroadcast);
-document.querySelectorAll('[data-auth]').forEach(b =>
-  b.addEventListener('click', () => setAuthTab(b.dataset.auth)));
 document.querySelectorAll('[data-atab]').forEach(b =>
   b.addEventListener('click', () => setAdminTab(b.dataset.atab)));
 
