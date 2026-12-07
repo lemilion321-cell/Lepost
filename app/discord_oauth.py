@@ -73,13 +73,23 @@ def config():
     return client, secret, redirect
 
 
+def password_login_available(db: Session):
+    try:
+        config()
+    except HTTPException:
+        return True
+    return db.query(User.id).join(DiscordIdentity, DiscordIdentity.user_id == User.id).filter(
+        User.is_admin.is_(True), User.is_suspended.is_(False)
+    ).first() is None
+
+
 def start(db: Session, uid=None):
     client, _, redirect = config()
     nonce = secrets.token_urlsafe(32)
     db.execute(delete(DiscordLoginState).where(DiscordLoginState.expires_at < utcnow()))
     db.add(DiscordLoginState(digest=hashlib.sha256(nonce.encode()).hexdigest(), user_id=uid, expires_at=utcnow() + timedelta(minutes=10)))
     db.commit()
-    url = 'https://discord.com/oauth2/authorize?' + urlencode({'client_id':client,'redirect_uri':redirect,'response_type':'code','scope':'identify','state':nonce,'prompt':'none'})
+    url = 'https://discord.com/oauth2/authorize?' + urlencode({'client_id':client,'redirect_uri':redirect,'response_type':'code','scope':'identify','state':nonce})
     response = JSONResponse({'url':url}, headers={'Cache-Control':'no-store'})
     response.set_cookie('lepost_oauth_state', nonce, max_age=600, secure=True, httponly=True, samesite='lax', path='/api/auth/discord')
     return response

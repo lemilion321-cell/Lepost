@@ -113,8 +113,9 @@ const skeleton = n =>
   `<div class="stack" role="status" aria-label="Memuat data">${Array.from({length:n},()=>'<div class="skel" aria-hidden="true"></div>').join('')}</div>`;
 const errorBlock = (title, msg) =>
   `<div class="notice" role="alert"><div><p class="notice-title">${esc(title)}</p><p class="notice-msg">${esc(msg)}</p></div><button type="button" class="btn" data-act="refresh">${icon('refresh')}Coba lagi</button></div>`;
-const emptyBlock = (title, text, act, label) =>
-  `<div class="empty"><span class="empty-ic" aria-hidden="true">${icon('send')}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${act?`<button type="button" class="btn btn-primary" data-act="${act}">${icon('plus')}${esc(label)}</button>`:''}</div>`;
+const emptyBlock = (title, text, act, label, emblem = icon('send')) =>
+  `<div class="empty"><span class="empty-ic${emblem === emptyBrandLogo ? ' empty-ic-brand' : ''}" aria-hidden="true">${emblem}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${act?`<button type="button" class="btn btn-primary" data-act="${act}">${icon('plus')}${esc(label)}</button>`:''}</div>`;
+const emptyBrandLogo = '<img class="empty-brand-logo" src="/static/lepost-logo-192.webp" alt="">';
 const inlineEmpty = (title, sub) =>
   `<div class="inline-empty"><p class="ie-title">${esc(title)}</p><p class="ie-sub">${esc(sub)}</p></div>`;
 
@@ -170,34 +171,6 @@ async function api(path, opts = {}) {
   }
 }
 
-/* ───────── auth ───────── */
-async function submitLogin(e) {
-  e.preventDefault();
-  const btn = $('login-btn'), err = $('login-err');
-  err.hidden = true;
-  btn.disabled = true; btn.textContent = 'Memproses...';
-  try {
-    const r = await api('/login', { method: 'POST', body: JSON.stringify({
-      username: $('username').value.trim(), password: $('password').value,
-    })});
-    if (!r.token) throw new Error('Respons login tidak valid.');
-    localStorage.setItem('token', r.token);
-    state.token = r.token;
-    const vl = document.getElementById('view-login');
-    if (vl) vl.hidden = true;
-    const app = document.getElementById('app');
-    if (app) app.hidden = false;
-    navigate('dashboard');
-    boot();
-  } catch (ex) {
-    err.textContent = 'Login gagal: ' + ex.message;
-    err.hidden = false;
-    $('password').focus();
-  } finally {
-    btn.disabled = false; btn.textContent = 'Masuk';
-  }
-}
-
 const CONTACT_ICONS = {
   WhatsApp: `<svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.129.558 4.126 1.533 5.857L.057 23.857a.5.5 0 0 0 .619.633l6.19-1.63A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.861 0-3.609-.5-5.112-1.374l-.363-.214-3.76.991 1.009-3.68-.234-.381A9.943 9.943 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>`,
   Telegram: `<svg class="contact-platform-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.293 13.69l-2.981-.934c-.648-.204-.66-.648.136-.961l11.647-4.491c.54-.194 1.012.13.799.917z"/></svg>`,
@@ -213,15 +186,22 @@ function contactHtml(c) {
     // Sanitasi: hanya izinkan URL yang sudah https:// Discord, atau bangun dari value mentah
     // Cegah javascript: / data: / vbscript: injection dari env var
     let discordUrl;
-    const dRaw = String(c.discord).trim();
-    if (/^https:\/\/(discord\.com|discordapp\.com|discord\.gg)\//i.test(dRaw)) {
-      discordUrl = dRaw;
-    } else if (dRaw.includes('/')) {
-      discordUrl = `https://discord.gg/${encodeURIComponent(dRaw)}`;
+    let discordLabel = String(c.discord).trim();
+    const ownerContact = document.querySelector('#kontak .contact-item-discord');
+    const ownerHandle = ownerContact?.querySelector('.contact-item-body span').textContent;
+    const handle = discordLabel.replace(/^@/, '').toLowerCase();
+    if (ownerContact && (handle === 'garox089' || handle === ownerHandle?.slice(1).toLowerCase() ||
+        discordLabel === ownerContact.href || discordLabel === ownerContact.href.split('/').pop())) {
+      discordUrl = ownerContact.href;
+      discordLabel = ownerHandle;
+    } else if (/^https:\/\/(discord\.com|discordapp\.com|discord\.gg)\//i.test(discordLabel)) {
+      discordUrl = discordLabel;
+    } else if (discordLabel.includes('/')) {
+      discordUrl = `https://discord.gg/${encodeURIComponent(discordLabel)}`;
     } else {
-      discordUrl = `https://discord.com/users/${encodeURIComponent(dRaw)}`;
+      discordUrl = `https://discord.com/users/${encodeURIComponent(discordLabel)}`;
     }
-    items.push(['Discord', c.discord, discordUrl, '#5865F2']);
+    items.push(['Discord', discordLabel, discordUrl, '#5865F2']);
   }
   if (!items.length) return '<p class="hint">Kontak owner belum diatur.</p>';
   return items.map(([n, v, href, color]) =>
@@ -266,7 +246,16 @@ function renderMe() {
   if (profileName) profileName.textContent = m.discord_name || m.username;
   const avatar = document.querySelector(".sidebar-profile-avatar");
   if (avatar && /^\d+$/.test(m.discord_id || "") && /^(?:a_)?[a-f0-9]{32}$/.test(m.discord_avatar || "")) { avatar.textContent = ""; avatar.style.backgroundImage = `url(https://cdn.discordapp.com/avatars/${m.discord_id}/${m.discord_avatar}.png?size=64)`; avatar.style.backgroundSize = "cover"; }
-  if (profilePlan) profilePlan.textContent = m.is_admin ? 'Admin' : !m.has_license ? 'Belum ada paket' : m.expired ? 'Paket kedaluwarsa' : m.plan_name ? `Paket ${m.plan_name[0].toUpperCase() + m.plan_name.slice(1)}` : 'Paket aktif';
+  if (profilePlan) {
+    const active = m.has_license && !m.expired;
+    const planName = m.plan_name ? m.plan_name[0].toUpperCase() + m.plan_name.slice(1) : '';
+    const label = m.is_admin ? 'Admin' : active && planName ? 'Paket ' + planName : 'Paket aktif';
+    profilePlan.textContent = m.is_admin || active
+      ? label
+      : m.has_license ? 'Paket kedaluwarsa' : 'Belum ada paket';
+    profilePlan.dataset.status = m.is_admin || active ? 'active' : m.has_license ? 'expired' : 'none';
+    profilePlan.hidden = false;
+  }
   if (m.is_admin || m.is_staff) {
     const navAdmin = $('nav-admin');
     if (navAdmin) navAdmin.hidden = false;
@@ -1276,20 +1265,54 @@ async function delKey(id) {
   catch (e) { toast(e.message, true); }
 }
 
-function initHeroCounters() {
-  document.querySelectorAll('.hstat-n[data-target]').forEach(el => {
-    const target = parseInt(el.dataset.target, 10);
-    let start = null;
-    const dur = 1400;
-    function step(ts) {
-      if (!start) start = ts;
-      const p = Math.min((ts - start) / dur, 1);
-      const ease = 1 - Math.pow(1 - p, 3);
-      el.textContent = Math.round(ease * target);
-      if (p < 1) requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
+let landingCountdownStarted = false;
+function initLandingCountdown(landing) {
+  if (landingCountdownStarted) return;
+  landingCountdownStarted = true;
+
+  const panel = landing.querySelector('.schedule-preview');
+  const timers = [...panel.querySelectorAll('[data-demo-seconds]')].map(element => {
+    const slots = [...element.textContent.trim()].map(character => {
+      const slot = document.createElement('span');
+      slot.className = character === ':' ? 'timer-separator' : 'timer-digit';
+      slot.textContent = character;
+      return slot;
+    });
+    element.replaceChildren(...slots);
+    element.setAttribute('aria-hidden', 'true');
+    return {slots, duration: Number(element.dataset.demoSeconds)};
   });
+  let started;
+  let timerId;
+
+  function tick() {
+    const elapsed = Math.floor((performance.now() - started) / 1000);
+    for (const {slots, duration} of timers) {
+      const seconds = duration - (elapsed % duration);
+      const value = pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+      slots.forEach((slot, index) => {
+        if (slot.textContent !== value[index]) slot.textContent = value[index];
+      });
+    }
+  }
+
+  function startTimers() {
+    started ??= performance.now();
+    tick();
+    timerId ??= setInterval(tick, 200);
+  }
+
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) startTimers();
+      else {
+        clearInterval(timerId);
+        timerId = undefined;
+      }
+    }).observe(panel);
+  } else {
+    startTimers();
+  }
 }
 
 /* ───────── dialog ───────── */
@@ -1308,14 +1331,14 @@ function openDialog(id, opener) {
 function closeDialog(id) {
   const d = $(id); if (!d || d.hidden) return;
   d.hidden = true;
-  if (!document.querySelector('.overlay:not([hidden])')) document.body.classList.remove('lock');
+  if (!topOverlay()) document.body.classList.remove('lock');
   if (id === 'dlg-post') resetPostForm();
   if (id === 'dlg-bypass') resetBypassForm();
   const back = state.openers[id];
   try { if (back && back.isConnected) back.focus(); } catch { /* ignore */ }
 }
 function topOverlay() {
-  const open = document.querySelectorAll('.overlay:not([hidden])');
+  const open = document.querySelectorAll('.overlay:not([hidden]), .dialog-overlay:not([hidden])');
   return open[open.length - 1] || null;
 }
 function trapFocus(e, root) {
@@ -1425,21 +1448,16 @@ function showLandingRoute() {
   const legacyPath = Object.keys(landingRoutes).find(path => landingRoutes[path] === legacy);
   if (legacyPath) history.replaceState(null, '', legacyPath);
   const target = document.getElementById(landingRoutes[location.pathname]);
-  if (target) requestAnimationFrame(() => target.scrollIntoView({ behavior: 'auto', block: 'start' }));
-  else window.scrollTo(0, 0);
+  if (target) target.scrollIntoView({ behavior: 'instant', block: 'start' });
+  else window.scrollTo({top: 0, left: 0, behavior: 'instant'});
 }
 document.getElementById('view-login').addEventListener('click', event => {
   const link = event.target.closest('a[data-landing-route]');
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const path = link.getAttribute('href');
-  if (link.id === 'landing-dashboard-link' && state.token && localStorage.getItem('lepost_show_home') === '1') {
-    localStorage.removeItem('lepost_show_home');
-    location.assign('/dashboard');
-    return;
-  }
   if (location.pathname !== path || location.hash) history.pushState(null, '', path);
-  document.getElementById(landingRoutes[path])?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById(landingRoutes[path])?.scrollIntoView({ behavior: 'instant', block: 'start' });
 });
 const currentRoute = () => {
   const p = location.pathname.replace(/^\//, '') || 'dashboard';
@@ -1462,6 +1480,7 @@ function showTab(tab) {
     if (currentRoute() !== tab) history.replaceState(null, '', '/support');
     $('suspend-notice').hidden = false;
   }
+  if (tab !== 'posts') $('filter-auto').open = false;
   const feature = { 'auto-reply': 'allow_auto_reply', rpc: 'allow_rpc' }[tab];
   const locked = feature && !state.me?.is_admin && state.me?.[feature] === false;
   const section = document.querySelector(`[data-view="${tab}"]`);
@@ -1499,7 +1518,7 @@ function loadView(tab) {
   if (tab === 'logs') return loadLogs();
   if (tab === 'support') return loadSupportTickets();
   if (tab === 'auto-reply') return loadAutoReply();
-  if (tab === 'rpc') { if (!document.getElementById('btn-save-rpc')) loadAccounts().then(() => loadRpcPage()); return; }
+  if (tab === 'rpc') return loadRpcAccounts();
   if (tab === 'accounts') { loadAccounts().then(ok => { if (ok) renderAccountList(); else $('acc-list').innerHTML = errorBlock('Akun belum bisa dimuat', 'Periksa koneksi lalu coba lagi.'); }); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
   return loadQueries();
@@ -1837,9 +1856,33 @@ function setSelect(sel, items, placeholder) {
   items.forEach(([v, t]) => sel.append(new Option(t, v)));
 }
 
+function syncAccountPicker(select, accounts) {
+  const items = accounts.map(a => [String(a.id), `${a.label} (@${a.dc_user || '?'})`]);
+  const options = [...select.options].slice(1);
+  if (items.length
+    ? items.length === options.length && items.every(([id, label], i) => options[i].value === id && options[i].text === label)
+    : options.length === 1 && options[0].disabled) return;
+
+  const current = select.value;
+  setSelect(select, items, 'Pilih akun');
+  if (!items.length) {
+    const empty = new Option('Belum ada akun', '');
+    empty.disabled = true;
+    select.append(empty);
+  } else if (items.some(([id]) => id === current)) {
+    select.value = current;
+  }
+}
+
 async function loadAccounts() {
   try {
+    const previousCount = state.accounts.length;
     state.accounts = await api('/accounts');
+    const firstLoad = !state.loaded.accounts;
+    state.loaded.accounts = true;
+    if (state.loaded.queries && (firstLoad || previousCount !== state.accounts.length)) {
+      renderQueries(state.queries || []);
+    }
     const sel = $('post-acc');
     const cur = sel ? sel.value : '';
     if (sel) {
@@ -1916,7 +1959,7 @@ function renderAccountList(force = false) {
   const box = $('acc-list');
   if (!box) return;
   if (!state.accounts.length) {
-    box.innerHTML = '<p class="hint">Belum ada akun. Tambahkan akun pertamamu di bawah.</p>';
+    box.innerHTML = emptyBlock('Belum ada akun', 'Tambahkan akun pertama supaya bisa dipilih saat membuat jadwal.', 'add-account', 'Tambah Akun', emptyBrandLogo);
     state.sig['accounts'] = '';
     return;
   }
@@ -1996,7 +2039,7 @@ function renderBypassAccounts() {
   const box = $('bypass-accounts');
   if (!box) return;
   if (!state.accounts.length) {
-    box.innerHTML = '<p class="hint">Belum ada akun. Tambahkan dulu lewat menu Akun.</p>';
+    box.innerHTML = emptyBlock('Belum ada akun', 'Tambahkan akun dari menu Kelola Akun. Bypass memerlukan minimal dua akun.', 'go-accounts', 'Tambah Akun', emptyBrandLogo);
     return;
   }
   box.innerHTML = state.accounts.map(a => `
@@ -2568,72 +2611,26 @@ function cardHtml(q, n) {
 }
 
 function renderQueryFilter(auto) {
-  const box = $('filter-auto');
-  if (!box) return;
-  const accMap = {};
-  auto.forEach(q => {
-    const acc = q.bypass_data?.[0];
-    if (acc) accMap[String(acc.account_id)] = acc.label || ('Akun ' + acc.account_id);
-  });
-  const ids = Object.keys(accMap);
-  // selalu tampilkan tombol filter meski tidak ada akun berbeda
-  console.log('renderQueryFilter called, auto.length=', auto.length, 'box=', box);
-
-  const cur = state.filterAcc || 'all';
-  const totalAll = auto.length;
-  const accCount = {};
-  ids.forEach(id => { accCount[id] = auto.filter(q => String(q.bypass_data?.[0]?.account_id) === id).length; });
-  const selectedLabel = cur === 'all' ? 'Semua akun' : (accMap[cur] || 'Semua akun');
-
-  const discordSvg = `<svg class="acc-filter-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057c.002.022.015.043.03.056a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" fill="currentColor"/></svg>`;
-
-  // render tombol filter
-  box.innerHTML = `
-    <div class="acc-filter-wrap">
-      <div class="acc-filter-btn" id="acc-filter-btn" role="button" tabindex="0">
-        ${discordSvg}
-        <span class="acc-filter-label" id="acc-filter-label">${selectedLabel}</span>
-      </div>
-    </div>`;
-
-  // render isi dialog
-  const dlgList = $('acc-filter-dlg-list');
-  if (dlgList) {
-    const tabs = [
-      { val: 'all', label: 'Semua akun', count: totalAll },
-      ...ids.map(id => ({ val: id, label: accMap[id], count: accCount[id] || 0 }))
-    ];
-    dlgList.innerHTML = tabs.map(t => `
-      <div class="acc-dlg-tab${t.val === cur ? ' active' : ''}" data-val="${t.val}">
-        <svg class="acc-dlg-tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057c.002.022.015.043.03.056a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" fill="currentColor"/></svg>
-        <span class="acc-dlg-tab-label">${t.label}</span>
-        <span class="acc-dlg-tab-badge">${t.count}</span>
-      </div>`).join('');
-
-    dlgList.querySelectorAll('.acc-dlg-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        const val = tab.dataset.val;
-        state.filterAcc = val;
-        const lbl = $('acc-filter-label');
-        if (lbl) lbl.textContent = val === 'all' ? 'Semua akun' : (accMap[val] || 'Semua akun');
-        dlgList.querySelectorAll('.acc-dlg-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        closeDialog('dlg-acc-filter');
-        renderQueries(state.queries || []);
-      });
-    });
+  const accounts = new Map();
+  for (const query of auto) {
+    const account = query.bypass_data?.[0];
+    if (account?.account_id == null) continue;
+    const id = String(account.account_id);
+    if (!accounts.has(id)) {
+      accounts.set(id, {id, label: account.label || `Akun ${id}`, count: 0});
+    }
+    accounts.get(id).count += 1;
   }
 
-  // buka dialog saat tombol diklik
-  const btn = $('acc-filter-btn');
-  if (btn) {
-    btn.onclick = () => {
-      const dlg = $('dlg-acc-filter');
-      if (dlg && dlg.hidden === false) { closeDialog('dlg-acc-filter'); return; }
-      openDialog('dlg-acc-filter', btn);
-    };
-    btn.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); btn.onclick(); }};
-  }
+  if (!accounts.has(state.filterAcc)) state.filterAcc = 'all';
+  const options = [{id: 'all', label: 'Semua akun', count: auto.length}, ...accounts.values()];
+  setText('post-account-filter-label', accounts.get(state.filterAcc)?.label || 'Semua akun');
+  if (!changed('post-account-options', [state.filterAcc, options])) return;
+
+  $('post-account-filter-options').innerHTML = options.map(({id, label, count}) => `
+    <button type="button" data-filter-acc="${esc(id)}" aria-pressed="${id === state.filterAcc}">
+      <span>${esc(label)}</span><span class="post-account-count">${count}</span>
+    </button>`).join('') + (accounts.size ? '' : '<p>Belum ada akun dengan Auto Post.</p>');
 }
 
 function renderQueries(list) {
@@ -2657,11 +2654,17 @@ function renderQueries(list) {
     ? filteredAuto.map(q => cardHtml(q, num[q.id])).join('')
     : auto.length
       ? '<p class="hint" style="padding:1rem">Tidak ada query untuk akun ini.</p>'
-      : emptyBlock('Belum ada Auto Post', 'Buat post otomatis pertama. Pesan dikirim berkala ke channel yang kamu pilih.', 'new-post', '+ Tambah Post');
+      : emptyBlock('Belum ada Auto Post', 'Buat post otomatis pertama. Pesan dikirim berkala ke channel yang kamu pilih.', 'new-post', 'Tambah Post', emptyBrandLogo);
   const bypassBox = $('q-list-bypass');
   if (bypassBox) bypassBox.innerHTML = bypass.length
     ? bypass.map(q => cardHtml(q, num[q.id])).join('')
-    : emptyBlock('Belum ada Bypass', 'Gabungkan minimal dua akun untuk posting bergiliran di satu channel.', 'new-bypass', '+ Tambah Bypass');
+    : state.loaded.accounts && state.accounts.length < 2
+      ? emptyBlock(
+          state.accounts.length ? 'Akun belum cukup' : 'Belum ada akun',
+          'Bypass memerlukan minimal dua akun. Tambahkan akun dari menu Kelola Akun.',
+          'go-accounts', 'Tambah Akun', emptyBrandLogo
+        )
+      : emptyBlock('Belum ada Bypass', 'Gabungkan minimal dua akun untuk posting bergiliran di satu channel.', 'new-bypass', 'Tambah Bypass', emptyBrandLogo);
 }
 
 
@@ -2772,8 +2775,8 @@ function renderLogs() {
   setText('log-count', `${rows.length} dari ${state.logs.length} log`);
   if (!rows.length) {
     box.innerHTML = state.logs.length
-      ? emptyBlock('Tidak ada log yang cocok.', 'Coba ubah filter atau kata kunci.', '', '')
-      : emptyBlock('Belum ada log.', 'Log akan muncul saat query berjalan.', '', '');
+      ? emptyBlock('Tidak ada log yang cocok.', 'Coba ubah filter atau kata kunci.', '', '', emptyBrandLogo)
+      : emptyBlock('Belum ada log.', 'Riwayat kiriman akan muncul setelah jadwal berjalan.', '', '', emptyBrandLogo);
     return;
   }
   box.innerHTML = `<ul class="loglist">${rows.map(logItem).join('')}</ul>`;
@@ -2807,15 +2810,25 @@ function exportLogs() {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+$('filter-auto').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !$('filter-auto').open) return;
+  event.preventDefault();
+  $('filter-auto').open = false;
+  $('post-account-filter-trigger').focus();
+});
+
 /* ───────── event delegation ───────── */
 document.addEventListener('click', e => {
-  // Filter akun pills
-  const pill = e.target.closest('[data-filter-acc]');
-  if (pill) {
-    state.filterAcc = pill.dataset.filterAcc;
+  const filter = $('filter-auto');
+  const accountOption = e.target.closest('#post-account-filter-options [data-filter-acc]');
+  if (accountOption) {
+    state.filterAcc = accountOption.dataset.filterAcc;
+    filter.open = false;
+    $('post-account-filter-trigger').focus();
     renderQueries(state.queries || []);
     return;
   }
+  if (filter.open && !filter.contains(e.target)) filter.open = false;
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const id = Number(el.dataset.id);
@@ -2844,6 +2857,10 @@ document.addEventListener('click', e => {
     case 'toggle-all':       return toggleAll(el.dataset.type);
     case 'new-post':         return openPost(el);
     case 'new-bypass':       return openBypass(el);
+    case 'add-account':      return openDialog('dlg-add-acc', el);
+    case 'go-accounts':
+      if (!$('dlg-bypass')?.hidden) closeDialog('dlg-bypass');
+      return navigate('accounts');
     case 'open-acc':         return openAccounts(el);
     case 'del-acc':          return hapusAkun(id);
     case 'edit-label':       return editLabel(id, el.dataset.label);
@@ -2876,7 +2893,6 @@ document.addEventListener('click', e => {
 });
 
 /* ───────── wiring form & nav ───────── */
-$('login-form')?.addEventListener('submit', submitLogin);
 $('form-key')?.addEventListener('submit', submitKey);
 $('form-redeem')?.addEventListener('submit', submitRedeem);
 $('form-broadcast')?.addEventListener('submit', submitBroadcast);
@@ -2921,23 +2937,22 @@ $('log-q')?.addEventListener('input', e => { state.logSearch = e.target.value; r
 async function boot() {
   loadContact();
   if (!state.token) state.token = localStorage.getItem('token') || '';
+  const vl = $('view-login');
   if (!state.token || localStorage.getItem('lepost_show_home') === '1') {
     const stillSignedIn = Boolean(state.token);
-    if (stillSignedIn || localStorage.getItem('discord_connected_before') === '1') {
-      if ($('discord-login')) $('discord-login').textContent = 'Masuk ke Dashboard';
-      if ($('landing-auth-label')) $('landing-auth-label').textContent = 'Masuk ke Dashboard';
-    }
     if (stillSignedIn) {
-      if ($('legacy-auth')) $('legacy-auth').hidden = true;
-      const heading = document.querySelector('.auth-heading p');
-      if (heading) heading.textContent = 'Akun masih masuk di perangkat ini.';
+      $('discord-login').textContent = 'Buka Dashboard';
     }
-    const vl = $('view-login');
-    if (vl) vl.hidden = false;
-    initHeroCounters();
+    if (vl) {
+      vl.hidden = false;
+      initLandingCountdown(vl);
+    }
+    document.documentElement.removeAttribute('data-lepost-app-entry');
     showLandingRoute();
     return;
   }
+  if (vl) vl.hidden = true;
+  document.documentElement.removeAttribute('data-lepost-app-entry');
   const app = $('app');
   if (app) app.hidden = false;
   if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
@@ -3037,7 +3052,7 @@ async function startDiscord(link) {
     const response = await api(link ? '/auth/discord/link' : '/auth/discord/start', {method:'POST'});
     if (!response.url || !response.url.startsWith('https://discord.com/oauth2/authorize?')) throw new Error('Alamat Discord tidak valid.');
     const discordUrl = new URL(response.url);
-    discordUrl.searchParams.set('prompt', 'none');
+    discordUrl.searchParams.delete('prompt');
     location.assign(discordUrl.href);
   } catch (error) { toast(error.message, true); }
 }
@@ -3114,26 +3129,40 @@ async function banIP() {
 }
 
 /* ── Sidebar ── */
-(function(){
-  function openSidebar(){
-    document.getElementById('sidebar')?.classList.add('open');
-    document.getElementById('sidebar-backdrop')?.classList.add('open');
-    document.body.style.overflow='hidden';
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = $('sidebar');
+  const trigger = $('sidebar-toggle-btn');
+  const closeButton = $('sidebar-close-btn');
+  const backdrop = $('sidebar-backdrop');
+  const header = trigger.closest('.app-header');
+  const main = $('main');
+
+  function setSidebar(open, focusTarget) {
+    sidebar.classList.toggle('open', open);
+    backdrop.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', String(open));
+    sidebar.inert = !open;
+    header.inert = open;
+    main.inert = open;
+    document.body.classList.toggle('sidebar-lock', open);
+    focusTarget.focus({preventScroll: true});
   }
-  function closeSidebar(){
-    document.getElementById('sidebar')?.classList.remove('open');
-    document.getElementById('sidebar-backdrop')?.classList.remove('open');
-    document.body.style.overflow='';
-  }
-  document.addEventListener('DOMContentLoaded',function(){
-    document.getElementById('sidebar-toggle-btn')?.addEventListener('click',openSidebar);
-    document.getElementById('sidebar-close-btn')?.addEventListener('click',closeSidebar);
-    document.getElementById('sidebar-backdrop')?.addEventListener('click',closeSidebar);
-    document.querySelectorAll('.sidebar-item').forEach(function(el){
-      el.addEventListener('click',closeSidebar);
-    });
+
+  trigger.addEventListener('click', () => setSidebar(true, closeButton));
+  closeButton.addEventListener('click', () => setSidebar(false, trigger));
+  backdrop.addEventListener('click', () => setSidebar(false, trigger));
+  sidebar.querySelectorAll('.sidebar-item').forEach(link => {
+    link.addEventListener('click', () => setSidebar(false, main));
   });
-})();
+  document.addEventListener('keydown', event => {
+    if (sidebar.inert || event.defaultPrevented || topOverlay()) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setSidebar(false, trigger);
+    }
+    if (event.key === 'Tab') trapFocus(event, sidebar);
+  });
+});
 /* ───────── Status Discord ───────── */
 function openStatusDialog(acc) {
   $('status-acc-id').value = acc.id;
@@ -3219,31 +3248,37 @@ $('btn-save-webhook') && ($('btn-save-webhook').onclick = async () => {
 });
 
 /* ───────── Custom RPC ───────── */
-let _rpcAccId = null;
+$('rpc-account')?.addEventListener('change', loadRpcPage);
 
-async function loadRpcPage() {
-  const tabs = $('rpc-tabs');
-  const content = $('rpc-content');
-  if (!tabs || !content) return;
-  const accs = state.accounts;
-  if (!accs.length) {
-    tabs.innerHTML = '';
-    _rpcAccId = null;
-    content.innerHTML = '<p class="hint">Belum ada akun. Tambah akun dulu di menu Akun.</p>';
+async function loadRpcAccounts() {
+  const select = $('rpc-account');
+  const status = $('rpc-account-status');
+  if (!state.loaded.accounts) {
+    status.textContent = 'Memuat akun…';
+    status.hidden = false;
+  }
+  if (!await loadAccounts()) {
+    status.textContent = 'Akun belum bisa dimuat. Buka kembali Custom RPC untuk mencoba lagi.';
+    status.hidden = false;
     return;
   }
-  if (!accs.some(a => a.id === _rpcAccId)) _rpcAccId = accs[0].id;
-  tabs.innerHTML = accs.map(a =>
-    `<button type="button" data-rpc-tab="${a.id}" aria-pressed="${a.id === _rpcAccId}">${esc(a.label)}</button>`
-  ).join('');
-  tabs.querySelectorAll('[data-rpc-tab]').forEach(b => {
-    b.addEventListener('click', () => {
-      _rpcAccId = parseInt(b.dataset.rpcTab);
-      loadRpcPage();
-    });
-  });
-  const acc = accs.find(a => a.id === _rpcAccId);
-  if (!acc) return;
+  status.hidden = true;
+  const selection = select.value;
+  syncAccountPicker(select, state.accounts);
+  if (!$('btn-save-rpc') || selection !== select.value) loadRpcPage();
+}
+
+function loadRpcPage() {
+  const select = $('rpc-account');
+  const content = $('rpc-content');
+  if (!select || !content) return;
+  const acc = state.accounts.find(a => String(a.id) === select.value);
+  if (!acc) {
+    content.innerHTML = state.loaded.accounts && !state.accounts.length
+      ? emptyBlock('Belum ada akun', 'Tambahkan akun sebelum mengatur tampilan aktivitas.', 'go-accounts', 'Tambah Akun', emptyBrandLogo)
+      : '';
+    return;
+  }
   let rpc = {};
   try { rpc = JSON.parse(acc.rpc_json || '{}'); } catch {}
   content.innerHTML = `
@@ -3345,10 +3380,10 @@ async function loadRpcPage() {
   if (btnDis) btnDis.addEventListener('click', async () => {
     setBusy(btnDis, true);
     try {
-      await api(`/accounts/${_rpcAccId}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({ ...rpc, enabled: false }) }) });
+      await api(`/accounts/${acc.id}/rpc`, { method: 'PATCH', body: JSON.stringify({ rpc_json: JSON.stringify({ ...rpc, enabled: false }) }) });
       toast('Pengaturan RPC dinonaktifkan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
-      loadRpcPage();
+      if (select.value === String(acc.id)) loadRpcPage();
     } catch(err) { toast(err.message, true); }
     finally { setBusy(btnDis, false); }
   });
@@ -3378,13 +3413,13 @@ async function loadRpcPage() {
     };
     setBusy(btn, true);
     try {
-      await api(`/accounts/${_rpcAccId}/rpc`, {
+      await api(`/accounts/${acc.id}/rpc`, {
         method: 'PATCH',
         body: JSON.stringify({ rpc_json: JSON.stringify(rpcData) })
       });
       toast('Pengaturan RPC disimpan. Status Discord belum terkonfirmasi.');
       await loadAccounts();
-      loadRpcPage();
+      if (select.value === String(acc.id)) loadRpcPage();
     } catch (err) {
       toast(err.message, true);
     } finally {
@@ -3395,11 +3430,9 @@ async function loadRpcPage() {
 
 async function loadAutoReply() {
   const select = $('reply-account');
-  const current = select.value;
   try {
     const accounts = await api('/accounts');
-    setSelect(select, accounts.map(a => [a.id, a.label + ' (@' + (a.dc_user || '?') + ')']), 'Pilih akun');
-    if (accounts.some(a => String(a.id) === current)) select.value = current;
+    syncAccountPicker(select, accounts);
     await loadAutoReplySettings();
   } catch (e) { $('reply-status').textContent = e.message; }
 }

@@ -630,6 +630,9 @@ def reset_rate_limit(ip: str, db: Session = None):
 
 @router.post("/login")
 def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
+    from app.discord_oauth import password_login_available
+    if not password_login_available(db):
+        raise HTTPException(410, "Masuk sekarang menggunakan Discord.")
     client_ip = _client_ip(request)
     check_rate_limit(client_ip, db)
     u = db.query(User).filter_by(username=inp.username).first()

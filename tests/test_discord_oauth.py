@@ -14,7 +14,7 @@ import app.main  # Load all ORM tables.
 from app.auth import hash_pw
 from app.models import Base, User
 from app.discord_oauth import start, callback, DiscordIdentity, DiscordLoginState, UserPlan
-from app.api import admin_create_keys, redeem, admin_patch_user, KeyIn, RedeemIn, UserPatch
+from app.api import admin_create_keys, redeem, admin_patch_user, login, KeyIn, LoginIn, RedeemIn, UserPatch
 
 
 def request(path, state='', cookie=''):
@@ -58,12 +58,33 @@ class DiscordOAuthTests(unittest.TestCase):
         self.assertFalse(self.db.get(User, identity.user_id).is_admin)
         self.assertIsNone(self.db.get(DiscordLoginState, __import__('hashlib').sha256(nonce.encode()).hexdigest()))
         with self.assertRaises(HTTPException): asyncio.run(callback(req, self.db))
-    def test_authorization_reuses_consent_when_possible(self):
+    def test_authorization_allows_first_time_consent(self):
         response = start(self.db)
         url = json.loads(response.body)['url']
         parameters = parse_qs(urlparse(url).query)
         self.assertEqual(parameters['scope'], ['identify'])
-        self.assertEqual(parameters['prompt'], ['none'])
+        self.assertNotIn('prompt', parameters)
+
+    def test_admin_link_preserves_admin_and_retires_password_login(self):
+        admin = User(username='existing_admin', password_hash=hash_pw('secret123'), is_admin=True)
+        self.db.add(admin)
+        self.db.commit()
+        credentials = LoginIn(username=admin.username, password='secret123')
+        login_request = Request({'type': 'http', 'headers': [], 'client': ('127.0.0.1', 1234)})
+        self.assertTrue(login(login_request, credentials, self.db)['token'])
+
+        _, link_request = self.flow(admin.id)
+        asyncio.run(callback(link_request, self.db))
+        _, login_request_oauth = self.flow()
+        asyncio.run(callback(login_request_oauth, self.db))
+
+        identity = self.db.get(DiscordIdentity, '123456789')
+        self.assertEqual(identity.user_id, admin.id)
+        self.assertTrue(self.db.get(User, identity.user_id).is_admin)
+        self.assertEqual(self.db.query(User).count(), 1)
+        with self.assertRaises(HTTPException) as error:
+            login(login_request, credentials, self.db)
+        self.assertEqual(error.exception.status_code, 410)
 
     def test_cookie_mismatch_rejected(self):
         nonce, _ = self.flow()
