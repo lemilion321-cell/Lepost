@@ -122,6 +122,21 @@ const inlineEmpty = (title, sub) =>
 let toastTimer;
 function toast(msg, isErr = false) {
   const t = $('toast');
+  const panel = topOverlay()?.querySelector('.dlg, .dialog');
+  if (isErr && panel) {
+    let error = panel.querySelector('.dialog-feedback');
+    if (!error) {
+      error = document.createElement('p');
+      error.className = 'dialog-feedback';
+      error.setAttribute('role', 'alert');
+      panel.firstElementChild?.after(error);
+    }
+    error.textContent = msg;
+    error.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    clearTimeout(toastTimer);
+    t.classList.remove('show');
+    return;
+  }
   t.classList.toggle('err', isErr);
   $('toast-msg').textContent = msg;
   t.classList.add('show');
@@ -1227,6 +1242,7 @@ function openDialog(id, opener) {
     return;
   }
   const d = $(id); if (!d) return;
+  d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   state.openers[id] = opener || document.activeElement;
   d.hidden = false;
   document.body.classList.add('lock');
@@ -1235,6 +1251,7 @@ function openDialog(id, opener) {
 function closeDialog(id) {
   const d = $(id); if (!d || d.hidden) return;
   d.hidden = true;
+  d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   if (!topOverlay()) document.body.classList.remove('lock');
   if (id === 'dlg-post') resetPostForm();
   if (id === 'dlg-bypass') resetBypassForm();

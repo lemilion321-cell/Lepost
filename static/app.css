@@ -261,7 +261,7 @@ html[data-lepost-app-entry] #view-login { display: none; }
 
 /* ---------- TOAST ---------- */
 .toast {
-  position: fixed; left: 16px; right: 16px; z-index: 80; margin: 0 auto; max-width: 400px;
+  position: fixed; left: 16px; right: 16px; z-index: 1100; margin: 0 auto; max-width: 400px;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: var(--r);
   background: var(--raised); border: 1px solid var(--line);
@@ -1565,4 +1565,12 @@ body.sidebar-lock { overflow: hidden; }
 @media (min-width: 800px) {
   #view-login .price-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #view-login .price-amt { font-size: clamp(23px, 3.3vw, 38px); }
+}
+
+/* Form errors stay inside the active dialog, above its fields. */
+.dialog-feedback {
+  margin: 0 0 16px; padding: 12px 14px;
+  border: 1px solid var(--stop); border-radius: var(--r);
+  background: var(--raised); color: var(--text);
+  font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
 }
