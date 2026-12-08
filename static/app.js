@@ -1298,6 +1298,9 @@ function tabLocked(tab) {
 }
 
 function showTab(tab) {
+  // Never reveal a route before the server has verified this session.
+  if (!state.me) return;
+  $('session-loading')?.remove();
   if (state.me?.is_suspended) {
     tab = 'support';
     if (currentRoute() !== tab) history.replaceState(null, '', '/support');
@@ -2779,11 +2782,18 @@ async function boot() {
   const app = $('app');
   if (app) app.hidden = false;
   if (!TABS.includes(location.pathname.replace(/^\//, ''))) history.replaceState(null, '', '/dashboard');
-  // Show only the static page shell while the server verifies the session.
-  // No account data or cached permissions are displayed before verification.
+  // Keep all feature views hidden until account and package verification completes.
   const main = $('main');
   const route = currentRoute();
-  document.querySelectorAll('[data-view]').forEach(section => { section.hidden = section.dataset.view !== route; });
+  document.querySelectorAll('[data-view]').forEach(section => { section.hidden = true; });
+  if (main) {
+    const loading = document.createElement('p');
+    loading.id = 'session-loading';
+    loading.className = 'hint';
+    loading.setAttribute('role', 'status');
+    loading.textContent = 'Memeriksa akun dan paket…';
+    main.prepend(loading);
+  }
   document.querySelectorAll('[data-tab]').forEach(link => {
     const active = link.dataset.tab === route;
     link.classList.toggle('active', active);
