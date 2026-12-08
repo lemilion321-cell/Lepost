@@ -293,32 +293,20 @@ function openLicense(opener) {
   const row = (k, v) =>
     `<div class="acc-row"><div class="acc-text"><p class="acc-meta">${k}</p><p class="acc-name">${v}</p></div></div>`;
   $('lic-info').innerHTML = m.is_admin
-    ? row('Akun', esc(m.username) + ' (admin)')
-    : row('Akun', esc(m.username))
+    ? row('Akun', esc(m.discord_name || m.username) + ' (admin)')
+    : row('Akun', esc(m.discord_name || m.username))
+      + row('Discord ID', esc(m.discord_id || 'Belum tertaut'))
       + row('Paket', !m.has_license ? 'Belum ada paket' : m.expired ? 'Kedaluwarsa' : m.plan_name ? esc(m.plan_name[0].toUpperCase() + m.plan_name.slice(1)) : 'Aktif')
       + (m.has_license ? row('Sisa masa aktif', m.expired ? 'Habis' : esc(fmtLeft(m.seconds_left)))
       + row('Akun Discord', `${m.accounts} / ${lim(m.max_accounts)}`)
       + row('Jadwal', `${m.queries} / ${lim(m.max_queries)}`) : '');
+  $('package-discord-link').textContent = m.has_license ? 'Perpanjang / upgrade lewat Discord' : 'Pesan paket lewat Discord';
+  $('package-purchase-help').textContent = m.has_license
+    ? 'Paketmu tetap tersimpan meski pindah browser. Untuk memperpanjang atau upgrade, buat ticket atau hubungi owner di server Discord LePost. Admin memperbarui paket setelah pembayaran dikonfirmasi.'
+    : 'Untuk membeli paket, buat ticket atau hubungi owner di server Discord LePost. Admin mengaktifkan paket langsung ke akun Discord kamu setelah pembayaran dikonfirmasi.';
   const linkButton = $('discord-link');
   if (linkButton) linkButton.hidden = Boolean(m.discord_id);
-  $('lic-contact').innerHTML = state.contact
-    ? '<h3 class="sub-h">Beli / perpanjang key</h3>' + contactHtml(state.contact)
-    : '';
   openDialog('dlg-lic', opener);
-}
-
-async function submitRedeem(e) {
-  e.preventDefault();
-  const key = $('redeem-key').value.trim();
-  if (!key) return toast('Key wajib diisi.', true);
-  const btn = e.submitter || e.target.querySelector('[type=submit]');
-  setBusy(btn, true);
-  try {
-    await api('/redeem', { method: 'POST', body: JSON.stringify({ key }) });
-    toast('Key dipakai, masa aktif diperbarui.');
-    setTimeout(() => location.reload(), 700);
-  } catch (err) { toast(err.message, true); }
-  finally { setBusy(btn, false); }
 }
 
 /* ───────── broadcast banner ───────── */
@@ -370,14 +358,13 @@ async function copyText(t) {
   toast('Disalin.');
 }
 
-let _activeAdminTab = sessionStorage.getItem('lepost-admin-tab') || 'keys';
+let _activeAdminTab = sessionStorage.getItem('lepost-admin-tab') || 'users';
 let _adminMonitorTimer = null;
 let _adminMonitorLoading = false;
 let _adminAnalyticsLoading = false;
 let _adminUserPage = 1, _adminUserPages = 1;
-let _adminKeyPage = 1, _adminKeyPages = 1;
 function setAdminTab(tab) {
-  const allowed = ['keys', 'users', 'stats', 'analytics', 'monitoring', 'security', 'broadcast', 'blacklist'];
+  const allowed = ['users', 'stats', 'analytics', 'monitoring', 'security', 'broadcast', 'blacklist'];
   const permissions = state.me?.admin_permissions || [];
   const isOwner = state.me?.admin_role === 'owner';
   const available = allowed.filter(name => {
@@ -389,12 +376,24 @@ function setAdminTab(tab) {
     const required = button.dataset.permission;
     button.hidden = !!required && !isOwner && !permissions.includes(required);
   });
-  if (!available.includes(tab)) tab = available[0] || 'keys';
+  if (!available.includes(tab)) tab = available[0] || 'users';
   _activeAdminTab = tab;
   sessionStorage.setItem('lepost-admin-tab', tab);
+  const sectionSelect = $('admin-section-select');
+  if (sectionSelect) {
+    sectionSelect.replaceChildren(...available.map(name => {
+      const option = document.createElement('option'); option.value = name;
+      option.textContent = document.querySelector(`[data-atab="${name}"]`).textContent;
+      return option;
+    }));
+    sectionSelect.value = tab;
+  }
+  document.querySelectorAll('.admin-nav-group').forEach(group => {
+    group.hidden = ![...group.querySelectorAll('[data-atab]')].some(button => !button.hidden);
+  });
+
   document.querySelectorAll('[data-atab]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.atab === tab)));
-  $('atab-keys').hidden = tab !== 'keys';
   $('atab-users').hidden = tab !== 'users';
   $('atab-stats').hidden = tab !== 'stats';
   $('atab-analytics').hidden = tab !== 'analytics';
@@ -405,8 +404,7 @@ function setAdminTab(tab) {
 
   if (_adminMonitorTimer) clearInterval(_adminMonitorTimer);
   _adminMonitorTimer = null;
-  if (tab === 'keys') loadAdminKeys();
-  else if (tab === 'users') loadAdminUsers();
+  if (tab === 'users') loadAdminUsers();
   else if (tab === 'stats') loadAdminStats();
   else if (tab === 'analytics') loadAdminAnalytics();
   else if (tab === 'monitoring') {
@@ -518,13 +516,18 @@ async function loadAdminSecurity() {
       api('/admin/audit-logs?page=1&per_page=50'),
       api('/admin/audit-logs?page=1&per_page=50&action=admin_login')
     ]);
-    const render = items => items.length ? items.map(item => `
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">${esc(item.action)}</p><span class="badge badge-adm">${esc(item.actor)}</span></div>
-        <p class="acc-meta">${esc(item.target_type)} ${item.target_id == null ? '' : '#' + esc(String(item.target_id))} · ${esc(fullTime(item.created_at))}</p>
-        <p class="acc-meta">IP: ${esc(item.ip_address || 'Tidak tercatat')}</p>
-        <p class="hint">${esc(JSON.stringify(item.details || {}))}</p>
-      </div>`).join('') : '<p class="hint">Belum ada catatan.</p>';
+    const actions = {user_updated:'Pengaturan pengguna diperbarui', admin_login:'Admin masuk', user_suspended:'Pengguna disuspend', user_unsuspended:'Akses pengguna dipulihkan', premium_revoked:'Paket dicabut', staff_assigned:'Role staff ditambahkan', staff_removed:'Role staff dihapus', broadcast_created:'Broadcast dikirim', broadcast_cleared:'Broadcast dihapus'};
+    const fields = {plan_name:'Paket',add_days:'Durasi',max_accounts:'Limit akun',max_queries:'Limit jadwal',allow_bypass:'Bypass',allow_dashboard:'Dashboard',allow_proxy:'Proxy',allow_rpc:'Custom RPC',allow_auto_reply:'Auto Reply',new_password:'Password'};
+    const render = items => items.length ? items.map(item => {
+      const details = item.details || {};
+      const changed = Array.isArray(details.fields) ? details.fields.map(field => fields[field] || field).join(', ') : '';
+      return `<div class="acc-row col admin-audit-record">
+        <div class="row-top"><p class="acc-name">${esc(actions[item.action] || item.action)}</p><span class="acc-meta">${esc(fullTime(item.created_at))}</span></div>
+        <p class="acc-meta">${esc(item.actor)} · ${esc(item.target_type)}${item.target_id == null ? '' : ' #' + esc(String(item.target_id))}</p>
+        ${changed ? `<p class="hint">Diubah: ${esc(changed)}</p>` : ''}
+        <details class="admin-audit-details"><summary>Detail aktivitas</summary><p class="acc-meta">IP: ${esc(item.ip_address || 'Tidak tercatat')}</p><pre>${esc(JSON.stringify(details, null, 2))}</pre></details>
+      </div>`;
+    }).join('') : '<div class="admin-empty-state"><p>Belum ada aktivitas tercatat.</p></div>';
     auditBox.innerHTML = render(all.items || []);
     loginBox.innerHTML = render(logins.items || []);
     if (state.me?.admin_role === 'owner') await loadAdminStaff();
@@ -591,11 +594,8 @@ async function loadAdminAnalytics() {
       ['Pelanggan aktif', c.active ?? '—'],
       ['Lisensi expired', c.expired ?? '—'],
       ['Pelanggan suspend', c.suspended ?? '—'],
-      ['Tanpa lisensi', c.without_license ?? '—'],
+      ['Belum ada paket', c.without_license ?? '—'],
       ['Lisensi segera habis · 7 hari', c.expiring_7d ?? '—'],
-      ['Key tersedia', l.keys_available ?? '—'],
-      ['Key digunakan', l.keys_used ?? '—'],
-      ['Key redeem · 30 hari', l.keys_redeemed_30d ?? '—'],
       ['Post sukses · 7 hari', o.posts_success_7d ?? '—'],
       ['Post error · 7 hari', o.posts_error_7d ?? '—'],
       ['Success rate · 7 hari', o.success_rate_7d == null ? 'Belum ada data' : `${o.success_rate_7d}%`],
@@ -622,14 +622,8 @@ async function loadAdminAnalytics() {
       <div class="admin-stat-grid">
         ${cards.map(([label, value]) => `<div class="admin-stat"><p class="admin-stat-n">${esc(String(value))}</p><p class="admin-stat-l">${esc(label)}</p></div>`).join('')}
       </div>
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Pendapatan terverifikasi</p><span class="badge badge-adm">${esc(revenue)}</span></div>
-        <p class="hint">${esc(r.revenue?.reason || 'Belum ada sumber transaksi yang terverifikasi.')}</p>
-      </div>
-      <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">Retensi pelanggan</p><span class="badge badge-adm">${esc(retention)}</span></div>
-        <p class="hint">${esc(r.retention?.reason || 'Belum tersedia.')}</p>
-      </div>
+      ${r.revenue?.amount == null ? '' : `<div class="acc-row col"><div class="row-top"><p class="acc-name">Pendapatan terverifikasi</p><span class="badge badge-adm">${esc(revenue)}</span></div><p class="hint">${esc(r.revenue?.reason || '')}</p></div>`}
+      ${r.retention?.rate == null ? '' : `<div class="acc-row col"><div class="row-top"><p class="acc-name">Retensi pelanggan</p><span class="badge badge-adm">${esc(retention)}</span></div><p class="hint">${esc(r.retention?.reason || '')}</p></div>`}
       <div class="acc-row col">
         <div class="row-top"><p class="acc-name">Aktivitas posting · 30 hari</p><span class="badge badge-adm">Retensi log ${esc(String(o.log_retention_days ?? '—'))} hari</span></div>
         <p class="hint">Setiap bar menunjukkan sukses / error. Angka hanya menghitung log yang masih tersimpan.</p>
@@ -647,20 +641,16 @@ async function loadAdminAnalytics() {
 async function loadAdminStats() {
   const box = $('admin-stats-box');
   try {
-    const [users, keys] = await Promise.all([api('/admin/users'), api('/admin/keys')]);
+    const users = await api('/admin/users');
     const members = users.filter(u => !u.is_admin);
     const active = members.filter(u => u.has_license && !u.expired && !u.is_suspended);
     const expired = members.filter(u => u.has_license && u.expired && !u.is_suspended);
     const suspended = members.filter(u => u.is_suspended);
     const noLicense = members.filter(u => !u.has_license);
-    const usedKeys  = keys.filter(k => k.used_by);
-    const availKeys = keys.filter(k => !k.used_by);
     box.innerHTML = `
       <div class="admin-stat-grid">
         <div class="admin-stat"><p class="admin-stat-n">${active.length}</p><p class="admin-stat-l">User Aktif</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${expired.length}</p><p class="admin-stat-l">User Expired</p></div>
-        <div class="admin-stat"><p class="admin-stat-n">${usedKeys.length}</p><p class="admin-stat-l">Key Terpakai</p></div>
-        <div class="admin-stat"><p class="admin-stat-n">${availKeys.length}</p><p class="admin-stat-l">Key Tersedia</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${suspended.length}</p><p class="admin-stat-l">User Suspend</p></div>
         <div class="admin-stat"><p class="admin-stat-n">${noLicense.length}</p><p class="admin-stat-l">Tanpa Lisensi</p></div>
       </div>
@@ -671,7 +661,7 @@ async function loadAdminStats() {
             .map(u => `
               <div class="acc-row col">
                 <div class="row-top">
-                  <p class="acc-name">${esc(u.username)}</p>
+                  <p class="acc-name">${esc(u.discord_name || u.username)}</p>
                   <span class="badge badge-ok">Aktif</span>
                 </div>
                 <p class="acc-meta">Sisa ${esc(fmtLeft(u.seconds_left))} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
@@ -777,81 +767,6 @@ async function clearBroadcast() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function loadAdminKeys(resetPage = false) {
-  if (resetPage) _adminKeyPage = 1;
-  const params = new URLSearchParams({
-    page: String(_adminKeyPage),
-    per_page: '20',
-    search: $('key-search')?.value.trim() || '',
-    sort: $('key-sort')?.value || 'newest'
-  });
-  const status = $('key-status-filter')?.value || '';
-  if (status && status !== 'all') params.set('status_filter', status);
-  try {
-    const result = await api('/admin/keys/paginated?' + params.toString());
-    _adminKeyPages = Number(result.pages || 0);
-    if (_adminKeyPages > 0 && _adminKeyPage > _adminKeyPages) {
-      _adminKeyPage = _adminKeyPages;
-      return loadAdminKeys();
-    }
-    const list = result.items || [];
-    $('key-list').innerHTML = list.length
-      ? list.map(k => `
-          <div class="acc-row col" data-key-status="${k.used_by ? 'used' : 'available'}">
-            <div class="row-top">
-              <p class="acc-name key-code">${esc(k.key)}</p>
-              <span class="badge ${k.used_by ? 'badge-bad' : 'badge-ok'}">${k.used_by ? 'Terpakai' : 'Tersedia'}</span>
-            </div>
-            <p class="acc-meta">${k.days} hari · akun ${lim(k.max_accounts)} · query ${lim(k.max_queries)}${k.allow_bypass ? ' · <b>Bypass</b>' : ''}${k.allow_proxy ? ' · Proxy' : ''}${k.allow_rpc ? ' · Custom RPC' : ''}${k.allow_auto_reply ? ' · Auto Reply' : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.used_by ? ' · oleh ' + esc(k.used_by) + ' · ' + fmtDate(k.used_at) : ''}</p>
-            <div class="row-actions">
-              <button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(k.key)}">Salin</button>
-              ${k.used_by || k.used_at ? '' : `<button type="button" class="btn btn-sm btn-danger" data-act="del-key" data-id="${k.id}">Batalkan key</button>`}
-            </div>
-          </div>`).join('')
-      : '<p class="hint">Belum ada key untuk filter ini.</p>';
-    updateAdminPager('key', _adminKeyPage, _adminKeyPages, result.total || 0);
-  } catch (e) { toast(e.message, true); }
-}
-
-function changeAdminKeyPage(delta) {
-  const next = _adminKeyPage + delta;
-  if (next < 1 || next > _adminKeyPages) return;
-  _adminKeyPage = next;
-  loadAdminKeys();
-}
-
-
-async function submitKey(e) {
-  e.preventDefault();
-  if (typeof state.me?.allow_proxy !== 'boolean') return toast('Server perlu diperbarui sebelum membuat key dengan izin fitur.', true);
-  const num = (id, d) => { const v = parseInt($(id).value, 10); return Number.isFinite(v) ? v : d; };
-  const body = {
-    days: num('key-days', 30), count: num('key-count', 1),
-    max_accounts: num('key-acc', 1), max_queries: num('key-ch', 1),
-    note: $('key-note').value.trim(),
-    plan_name: $('key-preset').value || null,
-    allow_bypass: $('key-bypass')?.checked ?? false,
-    allow_dashboard: true,
-    allow_proxy: $('key-proxy').checked,
-    allow_rpc: $('key-rpc').checked,
-    allow_auto_reply: $('key-auto-reply').checked,
-  };
-  const btn = e.submitter || e.target.querySelector('[type=submit]');
-  setBusy(btn, true);
-  try {
-    const keys = await api('/admin/keys', { method: 'POST', body: JSON.stringify(body) });
-    const box = $('key-new');
-    box.hidden = false;
-    box.innerHTML =
-      `<p class="acc-meta">${keys.length} key dibuat:</p>`
-      + keys.map(k => `<p class="key-code">${esc(k.key)}</p>`).join('')
-      + `<button type="button" class="btn btn-sm" data-act="copy-key" data-key="${esc(keys.map(k=>k.key).join('\n'))}">Salin semua</button>`;
-    _adminKeyPage = 1;
-    loadAdminKeys();
-  } catch (err) { toast(err.message, true); }
-  finally { setBusy(btn, false); }
-}
-
 function toggleSelectAllUsers(checked) {
   document.querySelectorAll('[data-user-select]').forEach(input => { input.checked = !!checked; });
 }
@@ -879,7 +794,11 @@ async function applyBulkUserAction() {
   }
 }
 
+let adminUserRequest = 0;
 async function loadAdminUsers(resetPage = false) {
+  const requestId = ++adminUserRequest;
+  const userList = $('user-list');
+  if (userList) { userList.inert = true; userList.setAttribute('aria-busy', 'true'); }
   if (resetPage) _adminUserPage = 1;
   if ($('user-select-page')) $('user-select-page').checked = false;
   const params = new URLSearchParams({
@@ -892,6 +811,7 @@ async function loadAdminUsers(resetPage = false) {
   if (status) params.set('status_filter', status);
   try {
     const result = await api('/admin/users/paginated?' + params.toString());
+    if (requestId !== adminUserRequest) return;
     _adminUserPages = Number(result.pages || 0);
     if (_adminUserPages > 0 && _adminUserPage > _adminUserPages) {
       _adminUserPage = _adminUserPages;
@@ -899,49 +819,66 @@ async function loadAdminUsers(resetPage = false) {
     }
     const list = result.items || [];
     $('user-list').innerHTML = list.map(u => `
-      <div class="acc-row col" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
+      <div class="acc-row col admin-user-card" data-uid="${u.id}" data-has-license="${u.has_license ? 'true' : 'false'}" data-user-status="${u.is_admin ? 'admin' : u.is_suspended ? 'suspended' : !u.has_license ? 'no-license' : u.expired ? 'expired' : 'active'}">
         <div class="row-top">
-          <p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.username)}"> `}${esc(u.discord_name || u.username)} <span class="muted">#${esc(String(u.id))}</span>${u.discord_id ? ` <span class="muted">Discord ID: ${esc(u.discord_id)}</span>` : ""}</p>
-          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Tanpa Lisensi' : u.expired ? 'Habis' : 'Aktif'}</span>
+          <div class="admin-user-identity"><p class="acc-name">${u.is_admin ? '' : `<input type="checkbox" data-user-select value="${u.id}" aria-label="Pilih ${esc(u.discord_name || u.username)}"> `}${esc(u.discord_name || u.username)}</p><p class="acc-meta">User #${u.id}${u.discord_id ? ` · <span class="admin-discord-id">${esc(u.discord_id)}</span>` : ' · Discord belum tertaut'}</p></div>
+          <span class="badge ${u.is_admin ? 'badge-adm' : u.is_suspended ? 'badge-bad' : !u.has_license ? 'badge-bad' : u.expired ? 'badge-bad' : 'badge-ok'}">${u.is_admin ? 'Admin' : u.is_suspended ? 'Suspended' : !u.has_license ? 'Belum ada paket' : u.expired ? 'Habis' : 'Aktif'}</span>
         </div>
-        <p class="acc-meta">${u.is_admin ? 'Tanpa batas' : !u.has_license ? 'Belum memiliki lisensi' : `Sisa ${esc(fmtLeft(u.seconds_left))} (s/d ${fmtDate(u.expires_at)})`} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}${u.allow_bypass ? ' · Bypass' : ''}${u.allow_proxy ? ' · Proxy' : ''}${u.allow_rpc ? ' · Custom RPC' : ''}${u.allow_auto_reply ? ' · Auto Reply' : ''}</p>
+        <div class="admin-user-usage"><span>${u.is_admin ? 'Admin · tanpa batas' : u.has_license ? `${esc(u.plan_name ? u.plan_name[0].toUpperCase() + u.plan_name.slice(1) : 'Paket khusus')} · ${u.expired ? 'Masa aktif habis' : esc(fmtLeft(u.seconds_left))}` : 'Belum ada paket aktif'}</span><span>Akun ${u.accounts}${u.is_admin ? "/∞" : u.has_license ? "/" + lim(u.max_accounts) : ""} · Jadwal ${u.queries}${u.is_admin ? "/∞" : u.has_license ? "/" + lim(u.max_queries) : ""}</span></div>
+        ${u.has_license ? `<p class="acc-meta">Berakhir ${esc(fmtDate(u.expires_at))}</p>` : ''}
         ${u.is_admin ? '' : `
         <div class="row-actions" style="margin-top:6px">
-          <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Edit</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Kelola paket</button>
+          <details class="admin-user-more"><summary class="btn btn-sm btn-ghost">Lainnya</summary><div class="admin-user-secondary">
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-logs" data-id="${u.id}" data-name="${esc(u.username)}">Log</button>
-          <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-licenses" data-id="${u.id}" data-name="${esc(u.username)}">Lisensi</button>
           <button type="button" class="btn btn-sm btn-ghost" data-act="view-user-notes" data-id="${u.id}" data-name="${esc(u.username)}">Catatan</button>
+          ${u.discord_id ? `<button type="button" class="btn btn-sm btn-ghost" data-act="copy-discord-id" data-discord-id="${esc(u.discord_id)}">Salin Discord ID</button>` : ''}
+          <div class="admin-user-danger">
           ${u.has_license && !u.expired ? `<button type="button" class="btn btn-sm btn-danger" data-act="revoke-premium" data-id="${u.id}" data-name="${esc(u.username)}">Cabut Premium</button>` : ''}
           <button type="button" class="btn btn-sm ${u.is_suspended ? 'btn-primary' : 'btn-warning'}" data-act="suspend-user" data-id="${u.id}">${u.is_suspended ? 'Aktifkan' : 'Suspend'}</button>
           <button type="button" class="btn btn-sm btn-danger" data-act="del-user" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>
+          </div></div></details>
         </div>
         <div class="user-edit-form" id="user-edit-${u.id}" hidden style="margin-top:8px">
-        <label class="label">Pilih paket <select class="input" data-user-preset><option value="">Atur sendiri</option><option value="starter">Starter</option><option value="pro">Pro</option><option value="business">Business</option></select></label>
+        <h3 class="sub-h">Atur paket</h3>
+        <p class="hint">Cocokkan ID dengan ticket pembeli, lalu pilih paket.</p>
+        <div class="admin-package-fields"><label class="label">Paket<select class="input" data-user-preset><option value="">Pengaturan khusus</option><option value="starter">Starter · 7 hari</option><option value="pro">Pro · 30 hari</option><option value="business">Business · 30 hari</option></select></label>
+        <label class="label">Tambah masa aktif (hari)<input class="input" data-f="days" type="number" inputmode="numeric" placeholder="Contoh: 30" aria-label="Tambah hari"></label></div>
+        <p class="hint admin-plan-summary" data-plan-summary>Durasi, kuota, dan fitur terisi saat paket dipilih.</p>
+        <p class="hint">Durasi ditambahkan ke sisa masa aktif; jika habis, dihitung dari sekarang.</p>
+        <details class="admin-advanced"><summary>Pengaturan lanjutan</summary>
         <div class="two-col">
-          <input class="input" data-f="days" type="number" inputmode="numeric" placeholder="+/- hari" aria-label="Tambah hari">
-          <input class="input" data-f="pw" type="text" autocomplete="off" placeholder="Password baru" aria-label="Password baru">
-          <input class="input" data-f="acc" type="number" min="0" inputmode="numeric" placeholder="Limit akun (${lim(u.max_accounts)})" aria-label="Limit akun">
-          <input class="input" data-f="ch" type="number" min="0" inputmode="numeric" placeholder="Limit query (${lim(u.max_queries)})" aria-label="Limit query">
+          <label class="label">Limit akun<input class="input" data-f="acc" type="number" min="0" inputmode="numeric" placeholder="${lim(u.max_accounts)}" aria-label="Limit akun"></label>
+          <label class="label">Limit jadwal<input class="input" data-f="ch" type="number" min="0" inputmode="numeric" placeholder="${lim(u.max_queries)}" aria-label="Limit query"></label>
         </div>
         <div class="two-col" style="margin-top:4px">
-          <label class="label"><input type="checkbox" data-f="bypass" ${u.allow_bypass ? 'checked' : ''}> Allow Bypass</label>
-          <label class="label"><input type="checkbox" data-f="proxy" ${u.allow_proxy ? 'checked' : ''}> Allow Proxy</label>
-          <label class="label"><input type="checkbox" data-f="rpc" ${u.allow_rpc ? 'checked' : ''}> Allow Custom RPC</label>
-          <label class="label"><input type="checkbox" data-f="auto_reply" ${u.allow_auto_reply ? 'checked' : ''}> Allow Auto Reply</label>
+          <label class="label"><input type="checkbox" data-f="bypass" ${u.allow_bypass ? 'checked' : ''}> Bypass</label>
+          <label class="label"><input type="checkbox" data-f="proxy" ${u.allow_proxy ? 'checked' : ''}> Proxy per akun</label>
+          <label class="label"><input type="checkbox" data-f="rpc" ${u.allow_rpc ? 'checked' : ''}> Custom RPC</label>
+          <label class="label"><input type="checkbox" data-f="auto_reply" ${u.allow_auto_reply ? 'checked' : ''}> Auto Reply</label>
         </div>
-        <div class="row-actions" style="margin-top:6px">
-            <button type="button" class="btn btn-sm btn-primary" data-act="save-user" data-id="${u.id}">Simpan</button>
+        <p class="hint">Limit 0 berarti tanpa batas. Mengubah kuota atau fitur preset menjadikannya paket khusus.</p></details>
+        <div class="row-actions" style="margin-top:12px">
+            <button type="button" class="btn btn-sm btn-primary" data-act="save-user" data-id="${u.id}">Simpan paket</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-act="toggle-user-edit" data-id="${u.id}">Batal</button>
           </div>
         </div>`}
       </div>`).join('') || '<p class="hint">Tidak ada user untuk filter ini.</p>';
     updateAdminPager('user', _adminUserPage, _adminUserPages, result.total || 0);
-  } catch (e) { toast(e.message, true); }
+    $('user-results-info').textContent = `${result.total || 0} pengguna${$('user-search').value.trim() || status ? ' cocok dengan pencarian/filter' : ''}`;
+    $('user-reset-filters').hidden = !$('user-search').value.trim() && !status && $('user-sort').value === 'id_desc';
+  } catch (e) {
+    if (requestId === adminUserRequest) $('user-list').innerHTML = errorBlock('Pengguna gagal dimuat', e.message) + '<button type="button" class="btn btn-sm" onclick="loadAdminUsers()">Coba lagi</button>';
+  } finally {
+    if (requestId === adminUserRequest && userList) { userList.inert = false; userList.setAttribute('aria-busy', 'false'); }
+  }
 }
 
 document.addEventListener('change', event => {
   const select = event.target.closest('[data-user-preset]');
-  if (!select || !select.value) return;
+  if (!select) return;
   const row = select.closest('[data-uid]');
+  if (!select.value) { row.querySelector('[data-plan-summary]').textContent = 'Pengaturan khusus · sesuaikan durasi, kuota, dan fitur di bawah.'; return; }
   const plans = {
     starter: {days:7, acc:10, ch:20, bypass:false, proxy:false, rpc:false, auto_reply:false},
     pro: {days:30, acc:25, ch:75, bypass:true, proxy:true, rpc:true, auto_reply:false},
@@ -950,6 +887,7 @@ document.addEventListener('change', event => {
   const plan = plans[select.value];
   for (const name of ['days','acc','ch']) row.querySelector(`[data-f="${name}"]`).value = plan[name];
   for (const name of ['bypass','proxy','rpc','auto_reply']) row.querySelector(`[data-f="${name}"]`).checked = plan[name];
+  row.querySelector('[data-plan-summary]').textContent = `${plan.acc} akun · ${plan.ch} jadwal · ${plan.days} hari. Kuota dan fitur otomatis sesuai paket.`;
 });
 
 function changeAdminUserPage(delta) {
@@ -974,11 +912,10 @@ async function saveUser(id, el) {
   const row = el.closest('[data-uid]');
   const v = f => row.querySelector(`[data-f="${f}"]`).value.trim();
   const body = {};
-  if (v('days') !== '') body.add_days = parseInt(v('days'), 10);
+  if (v('days') !== '') body.add_days = Number(v('days'));
   if (row.querySelector('[data-user-preset]')?.value) { body.allow_dashboard = true; body.plan_name = row.querySelector('[data-user-preset]').value; }
-  if (v('acc')  !== '') body.max_accounts = parseInt(v('acc'), 10);
-  if (v('ch')   !== '') body.max_queries  = parseInt(v('ch'), 10);
-  if (v('pw')   !== '') body.new_password  = v('pw');
+  if (v('acc')  !== '') body.max_accounts = Number(v('acc'));
+  if (v('ch')   !== '') body.max_queries  = Number(v('ch'));
   const chkBypass = row.querySelector('[data-f="bypass"]');
 
   // No-license users must not gain a perpetual license from default unchecked flags.
@@ -991,10 +928,13 @@ async function saveUser(id, el) {
     }
   }
   if (!Object.keys(body).length) return toast('Isi minimal satu kolom dulu.', true);
+  if ([body.max_accounts, body.max_queries].some(value => value !== undefined && (!Number.isInteger(value) || value < 0))) return toast('Limit harus berupa bilangan bulat minimal 0.', true);
+  if (body.add_days !== undefined && !Number.isInteger(body.add_days)) return toast('Durasi harus berupa bilangan bulat.', true);
+  if (!(await ask('Simpan pengaturan paket?', `User #${id} · Discord ID ${row.querySelector('.admin-discord-id')?.textContent || 'belum tertaut'}. ${body.plan_name ? 'Paket ' + body.plan_name : 'Pengaturan khusus'}${body.add_days !== undefined ? ' · perubahan durasi ' + body.add_days + ' hari' : ''}.`, 'Simpan paket'))) return;
   setBusy(el, true);
   try {
     await api(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
-    toast('User diperbarui.');
+    toast('Paket dan pengaturan pengguna diperbarui.');
     loadAdminUsers();
   } catch (e) { toast(e.message, true); }
   finally { setBusy(el, false); }
@@ -1025,9 +965,20 @@ async function stopUserQueries(id) {
 function toggleUserEdit(id) {
   const form = document.getElementById('user-edit-' + id);
   if (!form) return;
-  form.hidden = !form.hidden;
+  const opening = form.hidden;
+  document.querySelectorAll('.user-edit-form').forEach(other => { other.hidden = true; });
+  document.querySelectorAll('[data-act="toggle-user-edit"]').forEach(button => {
+    if (!button.closest('.user-edit-form')) { button.textContent = 'Kelola paket'; button.setAttribute('aria-expanded', 'false'); }
+  });
+  form.hidden = !opening;
   const btn = document.querySelector('[data-act="toggle-user-edit"][data-id="' + id + '"]');
-  if (btn) btn.textContent = form.hidden ? 'Edit' : 'Tutup';
+  if (btn) { btn.textContent = opening ? 'Tutup pengaturan' : 'Kelola paket'; btn.setAttribute('aria-expanded', String(opening)); }
+  if (opening) {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && form.animate) form.animate([{opacity:.85,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],{duration:180,easing:'ease-out'});
+    form.querySelector('[data-user-preset]')?.focus({preventScroll:true});
+    form.scrollIntoView({block:'nearest',behavior:reduced?'instant':'smooth'});
+  }
 }
 
 async function viewUserNotes(id, name) {
@@ -1132,35 +1083,6 @@ async function viewUserLogs(id, name) {
   } catch(e) { toast(e.message, true); }
 }
 
-async function viewUserLicenses(id, name) {
-  try {
-    const rows = await api(`/admin/users/${id}/licenses`);
-    let overlay = document.getElementById('dlg-user-licenses');
-    if (!overlay) {
-      overlay = document.createElement('div');
-      overlay.id = 'dlg-user-licenses';
-      overlay.className = 'overlay';
-      overlay.setAttribute('role', 'dialog');
-      overlay.setAttribute('aria-modal', 'true');
-      overlay.innerHTML = `<div class="dialog" style="max-width:600px;width:95%">
-        <h2 class="dlg-title" id="user-licenses-title"></h2>
-        <div id="user-licenses-body" style="max-height:55vh;overflow-y:auto;margin:12px 0"></div>
-        <div class="dlg-actions"><button type="button" class="btn btn-ghost" id="user-licenses-close">Tutup</button></div>
-      </div>`;
-      document.body.appendChild(overlay);
-      overlay.querySelector('#user-licenses-close').addEventListener('click', () => closeDialog('dlg-user-licenses'));
-      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-licenses'); });
-    }
-    overlay.querySelector('#user-licenses-title').textContent = `Riwayat Lisensi: ${name}`;
-    overlay.querySelector('#user-licenses-body').innerHTML = rows.length ? rows.map(row => `
-      <div class="acc-row col">
-        <p class="key-code">${esc(row.key)}</p>
-        <p class="acc-meta">${row.days} hari · Ditukar ${esc(fmtDate(row.used_at))}${row.note ? ' · ' + esc(row.note) : ''}</p>
-      </div>`).join('') : '<p class="hint">Belum ada riwayat penukaran yang tersimpan.</p>';
-    openDialog('dlg-user-licenses', document.activeElement);
-  } catch (e) { toast(e.message, true); }
-}
-
 async function delUser(id, name) {
   if (!(await ask('Hapus user?', `User "${name}" beserta akun & query-nya akan dihapus permanen.`, 'Hapus'))) return;
   try { await api(`/admin/users/${id}`, { method: 'DELETE' }); toast('User dihapus.'); loadAdminUsers(); }
@@ -1168,14 +1090,8 @@ async function delUser(id, name) {
 }
 
 async function revokePremium(id, name) {
-  if (!(await ask('Cabut Premium?', `Akses Premium ${name} akan berakhir. Riwayat key tetap tersimpan.`, 'Cabut Premium'))) return;
+  if (!(await ask('Cabut Premium?', `Akses Premium ${name} akan berakhir. Riwayat perubahan tetap tersimpan.`, 'Cabut Premium'))) return;
   try { await api(`/admin/users/${id}/premium`, { method: 'DELETE' }); toast('Premium dicabut.'); loadAdminUsers(); }
-  catch (e) { toast(e.message, true); }
-}
-
-async function delKey(id) {
-  if (!(await ask('Batalkan key?', 'Key ini tidak akan bisa ditukar.', 'Batalkan key'))) return;
-  try { await api(`/admin/keys/${id}`, { method: 'DELETE' }); loadAdminKeys(); }
   catch (e) { toast(e.message, true); }
 }
 
@@ -1331,7 +1247,7 @@ function showTab(tab) {
     if (!notice) {
       notice = document.createElement('div');
       notice.className = 'notice exp-banner feature-locked';
-      notice.innerHTML = '<p class="notice-title">Fitur terkunci</p><p class="notice-msg">Aktifkan paket yang mencakup fitur ini untuk melanjutkan.</p><button type="button" class="btn btn-primary" data-act="open-lic">Aktifkan paket</button>';
+      notice.innerHTML = '<p class="notice-title">Fitur terkunci</p><p class="notice-msg">Pesan paket melalui ticket Discord. Admin mengaktifkan akses setelah pembayaran dikonfirmasi.</p><button type="button" class="btn btn-primary" data-act="open-lic">Lihat cara aktivasi</button>';
       section.prepend(notice);
     }
     notice.hidden = !locked;
@@ -2681,13 +2597,11 @@ document.addEventListener('click', e => {
     case 'logout-full':      ask('Keluar sepenuhnya?', 'Sesi di browser ini akan dihapus. Kamu perlu masuk lagi untuk membuka dashboard.', 'Keluar', true).then(ok => { if (ok) logout(); }); return;
     case 'open-admin':       return openAdmin(el);
     case 'open-lic':         return openLicense(el);
-    case 'copy-key':         return copyText(el.dataset.key);
-    case 'del-key':          return delKey(id);
+    case 'copy-discord-id': return copyText(el.dataset.discordId);
     case 'revoke-premium':   return revokePremium(id, el.dataset.name);
     case 'save-user':        return saveUser(id, el);
     case 'del-user':         return delUser(id, el.dataset.name);
     case 'view-user-logs':   return viewUserLogs(id, el.dataset.name);
-    case 'view-user-licenses': return viewUserLicenses(id, el.dataset.name);
     case 'view-user-notes': return viewUserNotes(id, el.dataset.name);
     case 'toggle-user-edit': return toggleUserEdit(id);
     case 'suspend-user':     return suspendUser(id, el);
@@ -2736,18 +2650,37 @@ document.addEventListener('click', e => {
 });
 
 /* ───────── wiring form & nav ───────── */
-$('form-key')?.addEventListener('submit', submitKey);
-$('form-redeem')?.addEventListener('submit', submitRedeem);
 $('form-broadcast')?.addEventListener('submit', submitBroadcast);
+$('admin-section-select')?.addEventListener('change', event => setAdminTab(event.target.value));
 document.querySelectorAll('[data-atab]').forEach(b =>
   b.addEventListener('click', () => setAdminTab(b.dataset.atab)));
 
-// Admin user/key filters are applied server-side; Enter is a shortcut for Apply.
-$('key-search')?.addEventListener('keydown', event => {
-  if (event.key === 'Enter') { event.preventDefault(); loadAdminKeys(true); }
+// Admin user filters are applied server-side as the input changes.
+let adminSearchTimer;
+$('user-reset-filters')?.addEventListener('click', () => {
+  clearTimeout(adminSearchTimer); $('user-search').value = ''; $('user-status-filter').value = ''; $('user-sort').value = 'id_desc'; loadAdminUsers(true);
+});
+
+$('user-search')?.addEventListener('input', () => {
+  clearTimeout(adminSearchTimer);
+  adminUserRequest++;
+  adminSearchTimer = setTimeout(() => loadAdminUsers(true), 300);
 });
 $('user-search')?.addEventListener('keydown', event => {
-  if (event.key === 'Enter') { event.preventDefault(); loadAdminUsers(true); }
+  if (event.key === 'Enter') { event.preventDefault(); clearTimeout(adminSearchTimer); loadAdminUsers(true); }
+});
+for (const id of ['user-status-filter', 'user-sort']) $(id)?.addEventListener('change', () => {
+  clearTimeout(adminSearchTimer); loadAdminUsers(true);
+});
+document.addEventListener('input', event => {
+  if (!event.target.matches('.user-edit-form [data-f="acc"], .user-edit-form [data-f="ch"]')) return;
+  const row = event.target.closest('[data-uid]'); row.querySelector('[data-user-preset]').value = '';
+  row.querySelector('[data-plan-summary]').textContent = 'Paket khusus · periksa kuota dan fitur sebelum menyimpan.';
+});
+document.addEventListener('change', event => {
+  if (!event.target.matches('.user-edit-form input[type="checkbox"]')) return;
+  const row = event.target.closest('[data-uid]'); row.querySelector('[data-user-preset]').value = '';
+  row.querySelector('[data-plan-summary]').textContent = 'Paket khusus · periksa kuota dan fitur sebelum menyimpan.';
 });
 $('blacklist-search')?.addEventListener('input', () =>
   filterAdminRows('blacklist-list', 'blacklist-search'));
@@ -2818,7 +2751,7 @@ async function boot() {
   });
   if (route === 'admin') {
     const buttons = [...document.querySelectorAll('[data-atab]')];
-    if (!buttons.some(button => button.dataset.atab === _activeAdminTab)) _activeAdminTab = 'keys';
+    if (!buttons.some(button => button.dataset.atab === _activeAdminTab)) _activeAdminTab = 'users';
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.atab === _activeAdminTab)));
     buttons.forEach(button => { const section = $('atab-' + button.dataset.atab); if (section) section.hidden = button.dataset.atab !== _activeAdminTab; });
   }
@@ -3318,22 +3251,69 @@ if (landingMenu) {
   });
 }
 
-const keyPreset = document.getElementById('key-preset');
-if (keyPreset) {
-  const presets = {
-    starter: { days: 7, accounts: 10, queries: 20, bypass: false, proxy: false, rpc: false, reply: false },
-    pro: { days: 30, accounts: 25, queries: 75, bypass: true, proxy: true, rpc: true, reply: false },
-    business: { days: 30, accounts: 50, queries: 150, bypass: true, proxy: true, rpc: true, reply: true },
-  };
-  keyPreset.addEventListener('change', () => {
-    const preset = presets[keyPreset.value];
-    if (!preset) return;
-    document.getElementById('key-days').value = preset.days;
-    document.getElementById('key-acc').value = preset.accounts;
-    document.getElementById('key-ch').value = preset.queries;
-    document.getElementById('key-bypass').checked = preset.bypass;
-    document.getElementById('key-proxy').checked = preset.proxy;
-    document.getElementById('key-rpc').checked = preset.rpc;
-    document.getElementById('key-auto-reply').checked = preset.reply;
+
+
+/* Small, state-driven disclosures scoped to the admin page. Native details remain
+   usable without JavaScript; rapid taps always resolve to the latest request. */
+(() => {
+  const root = document.querySelector('[data-view="admin"]');
+  if (!root) return;
+  const initialized = new WeakSet();
+  const finishers = new WeakMap();
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let sequence = 0;
+  function prepare(details) {
+    if (initialized.has(details)) return;
+    initialized.add(details);
+    const summary = details.querySelector(':scope > summary');
+    if (!summary) return;
+    const content = document.createElement('div');
+    content.className = 'admin-disclosure-content';
+    content.id = 'admin-disclosure-' + (++sequence);
+    while (summary.nextSibling) content.append(summary.nextSibling);
+    details.append(content);
+    summary.setAttribute('aria-controls', content.id);
+    let targetOpen = details.open;
+    let animation = null;
+    function indicate() {
+      summary.setAttribute('aria-expanded', String(targetOpen));
+      details.dataset.disclosureOpen = String(targetOpen);
+    }
+    function settle() {
+      if (animation) { animation.cancel(); animation = null; }
+      details.open = targetOpen;
+      content.style.removeProperty('overflow');
+      indicate();
+    }
+    indicate();
+    finishers.set(details, settle);
+    summary.addEventListener('click', event => {
+      // Let clicks on any nested interactive controls keep their normal behavior.
+      if (event.target.closest('a,button,input,select,textarea')) return;
+      event.preventDefault();
+      const start = details.open ? content.getBoundingClientRect().height : 0;
+      if (animation) { animation.cancel(); animation = null; }
+      targetOpen = !targetOpen;
+      indicate();
+      if (reduced.matches || !content.animate) { settle(); return; }
+      details.open = true;
+      content.style.overflow = 'hidden';
+      const end = targetOpen ? content.scrollHeight : 0;
+      const current = content.animate(
+        [{height: start + 'px', opacity: start ? 1 : .75}, {height: end + 'px', opacity: targetOpen ? 1 : .75}],
+        {duration:220, easing:'cubic-bezier(.2,.7,.2,1)', fill:'both'}
+      );
+      animation = current;
+      current.onfinish = () => { if (animation === current) settle(); };
+    });
+    details.addEventListener('toggle', () => {
+      if (!animation) { targetOpen = details.open; indicate(); }
+    });
+  }
+  function scan() { root.querySelectorAll('details').forEach(prepare); }
+  scan();
+  reduced.addEventListener('change', () => {
+    if (reduced.matches) root.querySelectorAll('details').forEach(details => finishers.get(details)?.());
   });
-}
+  new MutationObserver(scan).observe(root, {childList:true, subtree:true});
+})();

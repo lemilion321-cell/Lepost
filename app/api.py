@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Request, APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, validator
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, text, or_
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, text, or_, func
 from sqlalchemy.orm import Session
 
 from cryptography.fernet import Fernet
@@ -1874,7 +1874,8 @@ def admin_list_users_paginated(
     page = max(1, page)
     per_page = max(1, min(per_page, 100))
     now = utcnow()
-    query = db.query(User).outerjoin(UserLicense, UserLicense.user_id == User.id).filter(
+    from app.discord_oauth import DiscordIdentity
+    query = db.query(User).outerjoin(UserLicense, UserLicense.user_id == User.id).outerjoin(DiscordIdentity, DiscordIdentity.user_id == User.id).filter(
         ~User.id.in_(db.query(AdminStaff.user_id))
     )
     term = search.strip()[:100]
@@ -1906,12 +1907,13 @@ def admin_list_users_paginated(
             or_(UserLicense.expires_at.is_(None), UserLicense.expires_at > now),
         )
     total = query.count()
+    display_name = func.lower(func.coalesce(func.nullif(DiscordIdentity.display_name, ""), User.username))
     if sort == "id_asc":
         query = query.order_by(User.id.asc())
     elif sort == "username_asc":
-        query = query.order_by(User.username.asc(), User.id.asc())
+        query = query.order_by(display_name.asc(), User.id.asc())
     elif sort == "username_desc":
-        query = query.order_by(User.username.desc(), User.id.desc())
+        query = query.order_by(display_name.desc(), User.id.desc())
     elif sort == "expires_soon":
         query = query.order_by(UserLicense.expires_at.asc().nullslast(), User.id.desc())
     else:

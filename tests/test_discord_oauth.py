@@ -97,6 +97,35 @@ class DiscordOAuthTests(unittest.TestCase):
         asyncio.run(callback(req, self.db))
         self.assertEqual(self.db.get(DiscordIdentity, '123456789').user_id, user.id)
         self.assertEqual(self.db.query(User).count(), 1)
+    def test_legacy_license_survives_discord_link_and_fresh_login(self):
+        from datetime import timedelta
+        from app.models import UserLicense, utcnow
+        from app.api import me
+        user = User(username='legacy_paid', password_hash=hash_pw('secret123'))
+        self.db.add(user); self.db.flush()
+        expiry = utcnow() + timedelta(days=12)
+        license_row = UserLicense(user_id=user.id, expires_at=expiry, max_accounts=25, max_queries=75,
+            allow_bypass=True, allow_proxy=True, allow_rpc=True, allow_auto_reply=False)
+        self.db.add(license_row); self.db.commit()
+        original_id, license_id = user.id, license_row.id
+        _, req = self.flow(original_id)
+        asyncio.run(callback(req, self.db))
+        self.db.close()
+        self.db = sessionmaker(bind=self.engine)()
+        _, req = self.flow()
+        asyncio.run(callback(req, self.db))
+        identity = self.db.get(DiscordIdentity, '123456789')
+        self.assertEqual(identity.user_id, original_id)
+        profile = me(self.db.get(User, original_id), self.db)
+        self.assertTrue(profile['has_license'])
+        self.assertFalse(profile['expired'])
+        self.assertEqual(profile['max_accounts'], 25)
+        self.assertEqual(profile['max_queries'], 75)
+        self.assertTrue(profile['allow_bypass'])
+        persisted = self.db.query(UserLicense).filter_by(user_id=original_id).one()
+        self.assertEqual(persisted.id, license_id)
+        self.assertEqual(persisted.expires_at, expiry)
+
     def test_identity_cannot_be_linked_to_another_account(self):
         first = User(username='first', password_hash=hash_pw('secret123'))
         second = User(username='second', password_hash=hash_pw('secret123'))
@@ -118,6 +147,58 @@ class PackageLabelTests(DiscordOAuthTests):
         patch = UserPatch(plan_name='pro', add_days=30, max_accounts=25, max_queries=75, allow_bypass=True, allow_proxy=True, allow_rpc=True, allow_auto_reply=False)
         admin_patch_user(customer.id, patch, admin, self.db)
         self.assertEqual(self.db.get(UserPlan, customer.id).name, 'pro')
+    def test_package_survives_fresh_discord_sessions(self):
+        from app.api import me
+        from app.discord_oauth import complete
+        from app.auth import serializer
+        _, req = self.flow()
+        asyncio.run(callback(req, self.db))
+        identity = self.db.get(DiscordIdentity, '123456789')
+        customer_id = identity.user_id
+        owner = User(username='owner_session_test', password_hash=hash_pw('secret123'), is_admin=True)
+        self.db.add(owner)
+        self.db.commit()
+        admin_patch_user(customer_id, UserPatch(plan_name='starter', add_days=7,
+            max_accounts=10, max_queries=20), owner, self.db)
+        # Independent sessions must resolve the same Discord ID and persisted license.
+        for _ in range(2):
+            self.db.close()
+            self.db = sessionmaker(bind=self.engine)()
+            _, req = self.flow()
+            response = asyncio.run(callback(req, self.db))
+            from http.cookies import SimpleCookie
+            cookies = SimpleCookie()
+            for header in response.headers.getlist('set-cookie'):
+                cookies.load(header)
+            result_cookie = cookies['lepost_oauth_result'].value
+            completion_request = Request({'type':'http', 'headers':[
+                (b'cookie', ('lepost_oauth_result=' + result_cookie).encode())]})
+            token = json.loads(complete(completion_request, self.db).body)['token']
+            uid = serializer.loads(token)['uid']
+            self.assertEqual(uid, customer_id)
+            profile = me(self.db.get(User, uid), self.db)
+            self.assertTrue(profile['has_license'])
+            self.assertFalse(profile['expired'])
+            self.assertEqual(profile['plan_name'], 'starter')
+            self.assertEqual(self.db.query(DiscordIdentity).count(), 1)
+
+    def test_user_search_and_sort_use_discord_identity(self):
+        from app.api import admin_list_users_paginated
+        owner = User(username='owner_sort_test', password_hash=hash_pw('secret123'), is_admin=True)
+        first = User(username='discord_z', password_hash=hash_pw('secret123'))
+        second = User(username='discord_a', password_hash=hash_pw('secret123'))
+        self.db.add_all([owner, first, second]); self.db.flush()
+        self.db.add_all([
+            DiscordIdentity(discord_id='10001',user_id=first.id,display_name='Alpha',avatar=''),
+            DiscordIdentity(discord_id='10002',user_id=second.id,display_name='Zulu',avatar='')])
+        self.db.commit()
+        result = admin_list_users_paginated(search='1000', sort='username_asc', user=owner, db=self.db)
+        self.assertEqual([u['discord_name'] for u in result['items']], ['Alpha', 'Zulu'])
+        result = admin_list_users_paginated(search='Alpha', user=owner, db=self.db)
+        self.assertEqual([u['id'] for u in result['items']], [first.id])
+        result = admin_list_users_paginated(search='10002', user=owner, db=self.db)
+        self.assertEqual([u['id'] for u in result['items']], [second.id])
+
     def test_label_cannot_claim_mismatched_limits(self):
         admin = User(username='owner', password_hash=hash_pw('secret123'), is_admin=True)
         self.db.add(admin); self.db.commit()
