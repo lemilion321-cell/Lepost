@@ -165,18 +165,19 @@ def _q_acc_ids(q: Query) -> set:
         return set()
 
 
-def _visible(q: Query, user: User, owned: set) -> bool:
-    return user.is_admin or bool(_q_acc_ids(q) & owned)
+def _owns_query(q: Query, owned: set) -> bool:
+    target_ids = _q_acc_ids(q)
+    return bool(target_ids) and target_ids.issubset(owned)
 
 
 def _visible_queries(db: Session, user: User) -> List[Query]:
     owned = _owned_ids(db, user)
-    return [q for q in db.query(Query).order_by(Query.id).all() if _visible(q, user, owned)]
+    return [q for q in db.query(Query).order_by(Query.id).all() if _owns_query(q, owned)]
 
 
 def _get_query(db: Session, qid: int, user: User) -> Query:
     q = db.get(Query, qid)
-    if not q or not _visible(q, user, _owned_ids(db, user)):
+    if not q or not _owns_query(q, _owned_ids(db, user)):
         raise HTTPException(404, "Query ga ketemu")
     return q
 

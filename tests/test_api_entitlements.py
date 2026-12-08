@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from datetime import datetime, timedelta
@@ -66,6 +67,9 @@ from app.api import (
     get_activity,
     get_stats,
     list_accounts,
+    list_queries,
+    update_query,
+    QueryPatch,
     validate_account,
 )
 from app.worker import _forget_worker, _mark_scheduler, _mark_worker, _scheduler_runtime, _worker_runtime_lock
@@ -776,6 +780,26 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             admin_stop_user_queries(uid=owner.id, user=staff_admin, db=self.db)
         with self.assertRaises(HTTPException):
             admin_stop_all(user=staff_admin, db=self.db)
+
+    def test_personal_query_controls_are_scoped_even_for_owner_admin(self):
+        admin = self.make_user("owner", is_admin=True)
+        customer = self.make_user("buyer")
+        def schedule(user):
+            account = self.make_account(user)
+            query = Query(channel_id="123456", bypass_data=json.dumps([{"account_id": account.id}]))
+            self.db.add(query)
+            self.db.flush()
+            return query
+
+        personal = schedule(admin)
+        other = schedule(customer)
+        self.db.commit()
+        for user, expected in ((admin, personal), (customer, other)):
+            self.assertEqual([q["id"] for q in list_queries(user, self.db)], [expected.id])
+        with self.assertRaises(HTTPException) as denied:
+            update_query(other.id, QueryPatch(status="active"), admin, self.db)
+        self.assertEqual(denied.exception.status_code, 404)
+        self.assertEqual(other.status, "stopped")
 
     def test_admin_user_logs_only_include_the_selected_customers_queries(self):
         customer_a = self.make_user("customer-a")
