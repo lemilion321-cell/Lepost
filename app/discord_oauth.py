@@ -73,16 +73,6 @@ def config():
     return client, secret, redirect
 
 
-def password_login_available(db: Session):
-    try:
-        config()
-    except HTTPException:
-        return True
-    return db.query(User.id).join(DiscordIdentity, DiscordIdentity.user_id == User.id).filter(
-        User.is_admin.is_(True), User.is_suspended.is_(False)
-    ).first() is None
-
-
 def start(db: Session, uid=None):
     client, _, redirect = config()
     nonce = secrets.token_urlsafe(32)

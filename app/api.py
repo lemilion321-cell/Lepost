@@ -9,8 +9,6 @@ import re
 import ipaddress
 import logging
 import math
-import secrets
-import string
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
@@ -21,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from cryptography.fernet import Fernet
 
-from app.auth import current_user, verify_pw, make_token, hash_pw
+from app.auth import current_user, hash_pw
 from app.discord_client import Discord
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
 from config import TOKEN_ENC_KEY
@@ -292,12 +290,6 @@ def _user_query_count(db: Session, uid: int) -> int:
         if q_acc_ids & acc_ids:
             count += 1
     return count
-
-
-def _gen_key() -> str:
-    chars = string.ascii_uppercase + string.digits
-    parts = ["LP"] + ["".join(secrets.choice(chars) for _ in range(4)) for _ in range(4)]
-    return "-".join(parts)
 
 
 def _require_active_license(db: Session, user: User):
@@ -630,25 +622,7 @@ def reset_rate_limit(ip: str, db: Session = None):
 
 @router.post("/login")
 def login(request: Request, inp: LoginIn, db: Session = Depends(get_db)):
-    from app.discord_oauth import password_login_available
-    if not password_login_available(db):
-        raise HTTPException(410, "Masuk sekarang menggunakan Discord.")
-    client_ip = _client_ip(request)
-    check_rate_limit(client_ip, db)
-    u = db.query(User).filter_by(username=inp.username).first()
-    if not u or not verify_pw(inp.password, u.password_hash):
-        record_failed_login(client_ip, db)
-        raise HTTPException(401, "Username / password salah")
-    if u.is_suspended:
-        raise HTTPException(403, "Akun kamu disuspend. Hubungi admin.")
-    reset_rate_limit(client_ip, db)
-    staff_assignment = db.query(AdminStaff).filter_by(user_id=u.id).first()
-    if u.is_admin or staff_assignment:
-        _write_audit(db, u, "admin_login", "user", u.id, {
-            "role": "owner" if u.is_admin else staff_assignment.role
-        }, request)
-        db.commit()
-    return {"token": make_token(u)}
+    raise HTTPException(410, "Masuk sekarang menggunakan Discord.")
 
 
 @router.get("/me")
@@ -665,50 +639,7 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 @router.post("/redeem")
 def redeem(inp: RedeemIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Perpanjang / upgrade masa aktif dengan key baru."""
-    # Bug #11 fix: SELECT FOR UPDATE untuk hindari race condition dua request
-    # /redeem bersamaan dari user yang sama lolos cek used_by sebelum commit
-    lic = db.query(License).filter_by(key=inp.key.upper()).with_for_update().first()
-    if not lic:
-        raise HTTPException(400, "Key tidak ditemukan")
-    if lic.used_by and lic.used_by != user.id:
-        raise HTTPException(400, "Key sudah dipakai user lain")
-    if lic.used_by == user.id:
-        raise HTTPException(400, "Key ini sudah kamu pakai sebelumnya")
-    ul = _get_ul(db, user.id)
-    now = utcnow()
-    base = max(ul.expires_at, now) if (ul and ul.expires_at and ul.expires_at > now) else now
-    new_exp = base + timedelta(days=lic.days)
-    if ul:
-        # A renewal must not reduce a currently active package's capacity.
-        active = ul.expires_at is None or ul.expires_at > now
-        ul.expires_at = new_exp
-        if active:
-            ul.max_accounts = 0 if 0 in (ul.max_accounts, lic.max_accounts) else max(ul.max_accounts, lic.max_accounts)
-            ul.max_queries = 0 if 0 in (ul.max_queries, lic.max_queries) else max(ul.max_queries, lic.max_queries)
-        else:
-            ul.max_accounts = lic.max_accounts
-            ul.max_queries = lic.max_queries
-        ul.allow_bypass = lic.allow_bypass or ul.allow_bypass
-        ul.allow_dashboard = lic.allow_dashboard or ul.allow_dashboard
-        ul.allow_proxy = lic.allow_proxy or (active and ul.allow_proxy)
-        ul.allow_rpc = lic.allow_rpc or (active and ul.allow_rpc)
-        ul.allow_auto_reply = lic.allow_auto_reply or (active and ul.allow_auto_reply)
-    else:
-        db.add(UserLicense(
-            user_id=user.id, expires_at=new_exp,
-            max_accounts=lic.max_accounts, max_queries=lic.max_queries, allow_bypass=lic.allow_bypass, allow_dashboard=lic.allow_dashboard,
-            allow_proxy=lic.allow_proxy, allow_rpc=lic.allow_rpc, allow_auto_reply=lic.allow_auto_reply,
-        ))
-    lic.used_by = user.id
-    lic.used_at = now
-    db.flush()
-    from app.discord_oauth import LicensePlan, set_user_plan, matches_plan
-    label = db.get(LicensePlan, lic.id)
-    current_license = _get_ul(db, user.id)
-    set_user_plan(db, user.id, label.name if label and matches_plan(current_license, label.name) else None)
-    db.commit()
-    return {"ok": True}
+    raise HTTPException(410, "Aktivasi dan perpanjangan paket melalui ticket Discord LePost.")
 
 
 def _ticket_summary(db: Session, ticket: SupportTicket, include_internal: bool = False) -> dict:
@@ -1122,8 +1053,10 @@ def update_query(qid: int, data: QueryPatch, user: User = Depends(current_user),
     need_reset_lastrun = False
     
     # cek lisensi aktif kalau mau set status=active (admin bebas)
-    if d.get("status") == "active":
-        _require_active_license(db, user)
+    if d.get("status") == "active" and not user.is_admin:
+        license_row = _lock_active_license(db, user)
+        if q.query_type == "bypass" and not license_row.allow_bypass:
+            raise HTTPException(403, "Fitur Bypass belum aktif pada paket kamu.")
     
     if d.get("channel_id") is not None:
         _check_channel(d["channel_id"])
@@ -1751,42 +1684,7 @@ def admin_list_keys(user: User = Depends(current_user), db: Session = Depends(ge
 @router.post("/admin/keys")
 def admin_create_keys(inp: KeyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_admin(user, db)
-    from app.discord_oauth import LicensePlan, PLANS
-    if inp.plan_name:
-        actual = (inp.days, inp.max_accounts, inp.max_queries, inp.allow_bypass, inp.allow_proxy, inp.allow_rpc, inp.allow_auto_reply)
-        if actual != PLANS[inp.plan_name]:
-            raise HTTPException(400, "Pengaturan key tidak cocok dengan paket yang dipilih.")
-    created = []
-    for _ in range(inp.count):
-        # Bug #4 fix: kalau semua 10 attempt bentrok, raise error — jangan
-        # pakai nilai k dari iterasi terakhir yang sudah ada di DB
-        k = None
-        for _ in range(10):
-            candidate = _gen_key()
-            if not db.query(License).filter_by(key=candidate).first():
-                k = candidate
-                break
-        if k is None:
-            raise HTTPException(500, "Gagal generate key unik, coba lagi.")
-        lic = License(
-            key=k, days=inp.days,
-            max_accounts=inp.max_accounts, max_queries=inp.max_queries,
-            note=inp.note.strip(),
-            allow_bypass=inp.allow_bypass,
-            allow_dashboard=inp.allow_dashboard,
-            allow_proxy=inp.allow_proxy, allow_rpc=inp.allow_rpc, allow_auto_reply=inp.allow_auto_reply,
-        )
-        db.add(lic)
-        db.flush()
-        if inp.plan_name: db.add(LicensePlan(license_id=lic.id, name=inp.plan_name))
-        created.append(k)
-    _write_audit(db, user, "license_keys_generated", "license", None, {
-        "count": len(created), "days": inp.days, "max_accounts": inp.max_accounts,
-        "max_queries": inp.max_queries, "allow_bypass": inp.allow_bypass,
-        "allow_dashboard": inp.allow_dashboard,
-    })
-    db.commit()
-    return [{"key": k} for k in created]
+    raise HTTPException(410, "Aktifkan paket langsung dari menu Pengguna.")
 
 
 # ─────────────────────────── admin: users ───────────────────────────

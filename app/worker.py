@@ -300,40 +300,26 @@ def _touch(q_id: int, turn: int = None):
         db.close()
 
 
-def _owner_license_expired(q_id: int) -> bool:
-    """Cek apakah lisensi owner query sudah expired.
-    Return True kalau expired. Admin selalu False (tidak pernah expired).
-    Kalau ada exception DB, return False supaya worker tidak berhenti sembarangan.
-    """
-    db = SessionLocal()
-    try:
-        q = db.get(Query, q_id)
-        if not q:
-            return False  # query hilang, worker berhenti sendiri via _load_cfg
+def _posting_allowed(q_id: int) -> bool:
+    """Read current entitlements before sending. DB errors reach the worker retry loop."""
+    with SessionLocal() as db:
+        query = db.get(Query, q_id)
+        if not query or query.status != "active":
+            return False
         try:
-            targets = json.loads(q.bypass_data or "[]")
-        except ValueError:
-            targets = []
-        if not targets:
+            targets = json.loads(query.bypass_data or "[]")
+            account = db.get(Account, int(targets[0]["account_id"]))
+        except (IndexError, KeyError, ValueError, TypeError):
             return False
-        acc = db.get(Account, targets[0].get("account_id"))
-        if not acc:
-            return False
-        owner = db.get(User, acc.owner_id)
-        if not owner:
+        owner = db.get(User, account.owner_id) if account else None
+        if not owner or owner.is_suspended:
             return False
         if owner.is_admin:
+            return True
+        license_row = db.query(UserLicense).filter_by(user_id=owner.id).first()
+        if not license_row or (license_row.expires_at and license_row.expires_at <= utcnow()):
             return False
-        ul = db.query(UserLicense).filter_by(user_id=owner.id).first()
-        if ul is None:
-            return True   # belum punya lisensi
-        if ul.expires_at is None:
-            return False  # tanpa batas
-        return utcnow() >= ul.expires_at
-    except Exception:
-        return False
-    finally:
-        db.close()
+        return query.query_type != "bypass" or license_row.allow_bypass
 
 
 _INVALID_TOKEN = "INVALID_TOKEN"  # sentinel return value dari _validate_token
@@ -599,7 +585,7 @@ async def run_query_loop(q_id: int):
             first = False
 
             # Cek lisensi owner setiap giliran — kalau expired, stop query otomatis
-            if _owner_license_expired(q_id):
+            if not _posting_allowed(q_id):
                 db = SessionLocal()
                 try:
                     q = db.get(Query, q_id)
@@ -610,7 +596,7 @@ async def run_query_loop(q_id: int):
                     db.rollback()
                 finally:
                     db.close()
-                _log(q_id, "INFO", "Query dihentikan otomatis: masa aktif lisensi habis.")
+                _log(q_id, "INFO", "Query dihentikan: jadwal atau akses paket sudah tidak aktif.")
                 _mark_worker(q_id, "stopped")
                 return
 

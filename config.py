@@ -33,7 +33,6 @@ def _load_secret() -> str:
 SECRET = _load_secret()
 TOKEN_EXP_MIN = 60 * 24
 DISCORD_API = "https://discord.com/api/v10"
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8000"))
 

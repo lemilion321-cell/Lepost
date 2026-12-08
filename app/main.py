@@ -10,11 +10,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auto_reply import router as auto_reply_router, auto_reply_manager
-from app.auth import hash_pw
 from app.discord_oauth import router as discord_oauth_router
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
 from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
-from config import BASE_DIR, ADMIN_PASSWORD, TOKEN_ENC_KEY
+from config import BASE_DIR, TOKEN_ENC_KEY
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("autopost")
@@ -155,16 +154,6 @@ async def manager_loop(app: FastAPI):
 async def lifespan(app: FastAPI):
     init_db()
     _ensure_extra_tables()
-    db = SessionLocal()
-    try:
-        if not db.query(User).filter_by(username="admin").first():
-            db.add(User(username="admin", password_hash=hash_pw(ADMIN_PASSWORD), is_admin=True))
-            db.commit()
-            if ADMIN_PASSWORD == "admin123":
-                log.warning("Login awal admin/admin123 -> GANTI! (set env ADMIN_PASSWORD sebelum run pertama)")
-    finally:
-        db.close()
-
     app.state.tasks = {}
     m_task = asyncio.create_task(manager_loop(app))
     n_task = asyncio.create_task(expiry_notify_loop())

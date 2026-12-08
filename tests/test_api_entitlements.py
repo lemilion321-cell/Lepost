@@ -224,7 +224,13 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.db.add_all(keys)
         self.db.commit()
         for key in keys[:2]:
-            redeem(RedeemIn(key=key.key), user=customer, db=self.db)
+            key.used_by = customer.id
+        self.db.add(UserLicense(user_id=customer.id, expires_at=utcnow() + timedelta(days=60)))
+        self.db.commit()
+        with self.assertRaises(HTTPException) as retired:
+            redeem(RedeemIn(key=keys[2].key), user=customer, db=self.db)
+        self.assertEqual(retired.exception.status_code, 410)
+        self.assertIsNone(keys[2].used_by)
         license_row = self.db.query(UserLicense).filter_by(user_id=customer.id).one()
         expiry = license_row.expires_at
         with self.assertRaises(HTTPException) as error:

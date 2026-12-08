@@ -8,7 +8,7 @@ os.environ['JWT_SECRET'] = 'lepost-tests-only-jwt-secret'
 os.environ['TOKEN_ENC_SECRET'] = 'lepost-tests-only-token-secret'
 
 from fastapi import HTTPException
-from app.api import License, RedeemIn, RpcIn, _require_feature, redeem, update_rpc
+from app.api import UserPatch, QueryPatch, RpcIn, _require_feature, admin_patch_user, update_query, update_rpc
 from app.auto_reply import AutoReplyInput, save_settings
 from app.models import Account, Base, SessionLocal, User, UserLicense, engine, utcnow
 
@@ -45,11 +45,11 @@ class PackagePermissionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as denied:
             save_settings(self.account.id, AutoReplyInput(enabled=True, message='Halo'), user=self.user, db=self.db)
         self.assertEqual(denied.exception.status_code, 403)
-        key = License(key='UPGRADE-TEST', days=30, max_accounts=15, max_queries=150,
-                      allow_proxy=True, allow_rpc=True, allow_auto_reply=True)
-        self.db.add(key)
+        owner = User(username="owner", password_hash="test", is_admin=True)
+        self.db.add(owner)
         self.db.commit()
-        redeem(RedeemIn(key='UPGRADE-TEST'), user=self.user, db=self.db)
+        admin_patch_user(self.user.id, UserPatch(add_days=30, allow_proxy=True,
+            allow_rpc=True, allow_auto_reply=True), owner, self.db)
         self.db.refresh(self.license)
         self.assertTrue(self.license.allow_proxy and self.license.allow_rpc and self.license.allow_auto_reply)
         _require_feature(self.db, self.user, 'allow_proxy')
@@ -57,8 +57,28 @@ class PackagePermissionTests(unittest.IsolatedAsyncioTestCase):
             await update_rpc(self.account.id, RpcIn(rpc_json='{}'), user=self.user, db=self.db)
             restart.assert_awaited_once()
         self.assertTrue(save_settings(self.account.id, AutoReplyInput(enabled=True, message='Halo'), user=self.user, db=self.db)['ok'])
-        with self.assertRaises(HTTPException):
-            redeem(RedeemIn(key='UPGRADE-TEST'), user=self.user, db=self.db)
+
+    def test_existing_bypass_requires_permission_on_restart_and_before_sending(self):
+        import json
+        from app.models import Query
+        from app.worker import _posting_allowed
+
+        query = Query(query_type="bypass", channel_id="123456", status="active",
+                      bypass_data=json.dumps([{"account_id": self.account.id}]))
+        self.license.allow_bypass = True
+        self.db.add(query)
+        self.db.commit()
+        self.assertTrue(_posting_allowed(query.id))
+        self.license.allow_bypass = False
+        self.db.commit()
+        self.assertFalse(_posting_allowed(query.id))
+        query.status = "stopped"
+        self.db.commit()
+        with self.assertRaises(HTTPException) as denied:
+            update_query(query.id, QueryPatch(status="active"), self.user, self.db)
+        self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(query.status, "stopped")
+
 
     async def test_rpc_revocation_filters_presence_and_updates_live_gateway(self):
         import json

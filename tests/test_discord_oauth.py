@@ -71,7 +71,11 @@ class DiscordOAuthTests(unittest.TestCase):
         self.db.commit()
         credentials = LoginIn(username=admin.username, password='secret123')
         login_request = Request({'type': 'http', 'headers': [], 'client': ('127.0.0.1', 1234)})
-        self.assertTrue(login(login_request, credentials, self.db)['token'])
+        for secret in ('test-secret', ''):
+            with patch.dict(os.environ, {'DISCORD_OAUTH_CLIENT_SECRET': secret}):
+                with self.assertRaises(HTTPException) as denied:
+                    login(login_request, credentials, self.db)
+                self.assertEqual(denied.exception.status_code, 410)
 
         _, link_request = self.flow(admin.id)
         asyncio.run(callback(link_request, self.db))
@@ -141,9 +145,9 @@ class PackageLabelTests(DiscordOAuthTests):
         admin = User(username='owner', password_hash=hash_pw('secret123'), is_admin=True)
         customer = User(username='customer', password_hash=hash_pw('secret123'))
         self.db.add_all([admin, customer]); self.db.commit()
-        key = admin_create_keys(KeyIn(plan_name='starter', days=7, max_accounts=10, max_queries=20), admin, self.db)[0]['key']
-        redeem(RedeemIn(key=key), customer, self.db)
-        self.assertEqual(self.db.get(UserPlan, customer.id).name, 'starter')
+        with self.assertRaises(HTTPException) as denied:
+            admin_create_keys(KeyIn(plan_name='starter'), admin, self.db)
+        self.assertEqual(denied.exception.status_code, 410)
         patch = UserPatch(plan_name='pro', add_days=30, max_accounts=25, max_queries=75, allow_bypass=True, allow_proxy=True, allow_rpc=True, allow_auto_reply=False)
         admin_patch_user(customer.id, patch, admin, self.db)
         self.assertEqual(self.db.get(UserPlan, customer.id).name, 'pro')
@@ -203,4 +207,4 @@ class PackageLabelTests(DiscordOAuthTests):
         admin = User(username='owner', password_hash=hash_pw('secret123'), is_admin=True)
         self.db.add(admin); self.db.commit()
         with self.assertRaises(HTTPException):
-            admin_create_keys(KeyIn(plan_name='starter', days=7, max_accounts=99, max_queries=20), admin, self.db)
+            admin_patch_user(admin.id, UserPatch(plan_name='starter', add_days=7, max_accounts=99, max_queries=20), admin, self.db)
