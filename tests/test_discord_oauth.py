@@ -148,7 +148,7 @@ class PackageLabelTests(DiscordOAuthTests):
         with self.assertRaises(HTTPException) as denied:
             admin_create_keys(KeyIn(plan_name='starter'), admin, self.db)
         self.assertEqual(denied.exception.status_code, 410)
-        patch = UserPatch(plan_name='pro', add_days=30, max_accounts=25, max_queries=75, allow_bypass=True, allow_proxy=True, allow_rpc=True, allow_auto_reply=False)
+        patch = UserPatch(plan_name='pro', add_days=30, max_accounts=15, max_queries=50, allow_bypass=True, allow_proxy=True, allow_rpc=True, allow_auto_reply=False)
         admin_patch_user(customer.id, patch, admin, self.db)
         self.assertEqual(self.db.get(UserPlan, customer.id).name, 'pro')
     def test_package_survives_fresh_discord_sessions(self):
@@ -163,7 +163,7 @@ class PackageLabelTests(DiscordOAuthTests):
         self.db.add(owner)
         self.db.commit()
         admin_patch_user(customer_id, UserPatch(plan_name='starter', add_days=7,
-            max_accounts=10, max_queries=20), owner, self.db)
+            max_accounts=5, max_queries=15), owner, self.db)
         # Independent sessions must resolve the same Discord ID and persisted license.
         for _ in range(2):
             self.db.close()

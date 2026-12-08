@@ -880,9 +880,9 @@ document.addEventListener('change', event => {
   const row = select.closest('[data-uid]');
   if (!select.value) { row.querySelector('[data-plan-summary]').textContent = 'Pengaturan khusus · sesuaikan durasi, kuota, dan fitur di bawah.'; return; }
   const plans = {
-    starter: {days:7, acc:10, ch:20, bypass:false, proxy:false, rpc:false, auto_reply:false},
-    pro: {days:30, acc:25, ch:75, bypass:true, proxy:true, rpc:true, auto_reply:false},
-    business: {days:30, acc:50, ch:150, bypass:true, proxy:true, rpc:true, auto_reply:true}
+    starter: {days:7, acc:5, ch:15, bypass:false, proxy:false, rpc:false, auto_reply:false},
+    pro: {days:30, acc:15, ch:50, bypass:true, proxy:true, rpc:true, auto_reply:false},
+    business: {days:30, acc:25, ch:125, bypass:true, proxy:true, rpc:true, auto_reply:true}
   };
   const plan = plans[select.value];
   for (const name of ['days','acc','ch']) row.querySelector(`[data-f="${name}"]`).value = plan[name];

@@ -39,9 +39,9 @@ class UserPlan(Base):
     name: Mapped[str] = mapped_column(String(16), nullable=False)
 
 PLANS = {
-    'starter': (7, 10, 20, False, False, False, False),
-    'pro': (30, 25, 75, True, True, True, False),
-    'business': (30, 50, 150, True, True, True, True),
+    'starter': (7, 5, 15, False, False, False, False),
+    'pro': (30, 15, 50, True, True, True, False),
+    'business': (30, 25, 125, True, True, True, True),
 }
 
 def set_user_plan(db, uid, name):
