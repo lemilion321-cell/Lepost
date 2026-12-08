@@ -62,6 +62,8 @@ class Account(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     label: Mapped[str] = mapped_column(String(64))
     token_enc: Mapped[str] = mapped_column(Text)
+    token_valid: Mapped[Optional[bool]] = mapped_column(Boolean)
+    token_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     proxy: Mapped[str] = mapped_column(String(255), default="")
     discord_username: Mapped[str] = mapped_column(String(64), default="")
     discord_status: Mapped[str] = mapped_column(String(16), default="online")
@@ -264,6 +266,10 @@ def _migrate():
     if "accounts" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("accounts")}
         with engine.begin() as con:
+            if "token_valid" not in cols:
+                con.execute(text("ALTER TABLE accounts ADD COLUMN token_valid BOOLEAN"))
+            if "token_checked_at" not in cols:
+                con.execute(text("ALTER TABLE accounts ADD COLUMN token_checked_at TIMESTAMP"))
             if "discord_status" not in cols:
                 con.execute(text("ALTER TABLE accounts ADD COLUMN discord_status VARCHAR(16) NOT NULL DEFAULT 'online'"))
             if "discord_custom_text" not in cols:

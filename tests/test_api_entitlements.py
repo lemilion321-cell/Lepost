@@ -348,6 +348,8 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
             result = await validate_account(account.id, user=user, db=self.db)
 
         self.assertFalse(result["token_valid"])
+        self.db.expire_all()
+        self.assertIs(list_accounts(user=user, db=self.db)[0]["token_valid"], False)
 
 
     def test_login_lockout_lasts_five_minutes(self):

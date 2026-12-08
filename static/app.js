@@ -1637,7 +1637,13 @@ function syncAccountPicker(select, accounts) {
 async function loadAccounts() {
   try {
     const previousCount = state.accounts.length;
-    state.accounts = await api('/accounts');
+    const accounts = await api('/accounts');
+    for (const account of accounts) {
+      if (pendingTokenStatuses?.has(account.id)) {
+        account.token_valid = pendingTokenStatuses.get(account.id);
+      }
+    }
+    state.accounts = accounts;
     const firstLoad = !state.loaded.accounts;
     state.loaded.accounts = true;
     if (state.loaded.queries && (firstLoad || previousCount !== state.accounts.length)) {
@@ -1661,50 +1667,31 @@ async function loadAccounts() {
   }
 }
 
-const _validatedAccIds = new Set();
-const _validationRetryAt = new Map();
+let pendingTokenStatuses = null;
+const tokenRetryAt = new Map();
 async function validateAccountsInBackground() {
-  // Validate once per session after a definitive Discord response.
-  // Transient failures are retried with a 60-second backoff.
+  if (pendingTokenStatuses) return;
   const now = Date.now();
-  const toValidate = state.accounts.filter(a =>
-    !_validatedAccIds.has(a.id) && (_validationRetryAt.get(a.id) || 0) <= now
+  const due = state.accounts.filter(account =>
+    !(Date.parse(account.token_checked_at) > now - 300000) &&
+    !(tokenRetryAt.get(account.id) > now)
   );
-  if (!toValidate.length) return;
-
-  for (const acc of toValidate) {
-    try {
-      const result = await api(`/accounts/${acc.id}/validate`);
-      const idx = state.accounts.findIndex(a => a.id === acc.id);
-      if (result.token_valid === true || result.token_valid === false) {
-        _validatedAccIds.add(acc.id);
-        _validationRetryAt.delete(acc.id);
-      } else {
-        _validationRetryAt.set(acc.id, Date.now() + 60000);
+  if (!due.length) return;
+  pendingTokenStatuses = new Map(due.map(account => [account.id, account.token_valid]));
+  try {
+    // Keep Discord traffic sequential and publish the refreshed badges together.
+    for (const account of due) {
+      try {
+        await api(`/accounts/${account.id}/validate`);
+      } catch {
+        // Preserve the last confirmed result during temporary failures.
       }
-      if (idx !== -1) {
-        const hasDiff = (
-          state.accounts[idx].token_valid !== result.token_valid ||
-          state.accounts[idx].discord_username !== result.discord_username ||
-          state.accounts[idx].dc_id !== result.dc_id ||
-          state.accounts[idx].dc_avatar !== result.dc_avatar
-        );
-        state.accounts[idx].token_valid = result.token_valid ?? null;
-        state.accounts[idx].discord_username = result.discord_username;
-        state.accounts[idx].dc_id = result.dc_id;
-        state.accounts[idx].dc_avatar = result.dc_avatar;
-        if (hasDiff) renderAccountList(true);
-      }
-    } catch (e) {
-      console.error(`Failed to validate account ${acc.id}:`, e);
-      _validationRetryAt.set(acc.id, Date.now() + 60000);
-      const idx = state.accounts.findIndex(a => a.id === acc.id);
-      if (idx !== -1 && state.accounts[idx].token_valid !== null) {
-        state.accounts[idx].token_valid = null;
-        renderAccountList(true);
-      }
+      tokenRetryAt.set(account.id, Date.now() + 60000);
     }
+  } finally {
+    pendingTokenStatuses = null;
   }
+  if (await loadAccounts() && currentRoute() === 'accounts') renderAccountList();
 }
 
 const statusBadge = (a) => {
@@ -1723,24 +1710,6 @@ function renderAccountList(force = false) {
     state.sig['accounts'] = '';
     return;
   }
-  // Auto-sync akun lama yang belum punya dc_id/dc_avatar
-  state.accounts.filter(a => !a.dc_id || !a.dc_avatar).forEach(a => {
-    api(`/accounts/${a.id}/sync-profile`, { method: 'POST' })
-      .then(res => {
-        a.dc_id = res.dc_id;
-        a.dc_avatar = res.dc_avatar;
-        a.discord_username = res.discord_username;
-        // Update avatar img langsung di DOM
-        const img = document.querySelector(`.acc-avatar-img[data-acc="${a.id}"]`);
-        if (img && res.dc_id && res.dc_avatar) {
-          img.src = `https://cdn.discordapp.com/avatars/${res.dc_id}/${res.dc_avatar}.png?size=64`;
-          img.style.display = '';
-          const fb = img.nextElementSibling;
-          if (fb) fb.style.display = 'none';
-        }
-      }).catch(() => {});
-  });
-
   if (!force && !changed('accounts', state.accounts)) return;
   box.innerHTML = state.accounts.map(a => {
     const avatarUrl = a.dc_id && a.dc_avatar
@@ -1758,11 +1727,11 @@ function renderAccountList(force = false) {
     // Token status badge
     let tokenBadge = '';
     if (a.token_valid === true) {
-      tokenBadge = '<span class="badge badge-ok">TOKEN VALID</span>';
+      tokenBadge = '<span class="badge badge-ok" title="Hasil pemeriksaan terakhir">TOKEN VALID</span>';
     } else if (a.token_valid === false) {
-      tokenBadge = '<span class="badge badge-danger">TOKEN INVALID</span>';
+      tokenBadge = '<span class="badge badge-danger" title="Hasil pemeriksaan terakhir">TOKEN INVALID</span>';
     }
-    // Skip badge kalau null (sedang validating di background)
+    if (!tokenBadge) tokenBadge = '<span class="badge">Belum terverifikasi</span>';
     
     return `
     <div class="acc-card" style="position:relative">
@@ -1816,8 +1785,7 @@ async function hapusAkun(id) {
   const acc = state.accounts.find(a => a.id === id);
   if (!(await ask('Hapus akun ini?', `${acc ? acc.label : 'Akun'}. Query yang memakai akun ini bisa gagal jalan.`, 'Hapus'))) return;
   try {
-    _validatedAccIds.delete(id);
-    _validationRetryAt.delete(id);
+    tokenRetryAt.delete(id);
     await api(`/accounts/${id}`, { method: 'DELETE' });
     await loadAccounts();
     renderAccountList();
@@ -1872,8 +1840,7 @@ async function submitEditToken(e) {
   const btn = e.submitter || e.target.querySelector('[type=submit]');
   setBusy(btn, true);
   try {
-    _validatedAccIds.delete(id);
-    _validationRetryAt.delete(id);
+    tokenRetryAt.delete(id);
     await api(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ token }) });
     closeDialog('dlg-edit-token');
     await loadAccounts();
