@@ -138,3 +138,53 @@ class DiscordRestrictionTests(unittest.IsolatedAsyncioTestCase):
         result = await dc.send('123456', 'test', {})
         self.assertEqual(result['retry_after'], 120)
         dc._req.assert_awaited_once_with('POST', '/channels/123456/typing')
+
+    async def test_global_limit_blocks_other_clients_for_same_credential(self):
+        from unittest.mock import Mock
+        from app.discord_client import _global_retry_deadlines
+        class Response:
+            status = 429
+            headers = {}
+            async def text(self):
+                return json.dumps({'global':True, 'message':'Rate limited', 'retry_after':120})
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+        first = Discord('global-limit-fixture')
+        second = Discord('global-limit-fixture')
+        first.session = Mock()
+        first.session.request.return_value = Response()
+        second.session = Mock()
+        try:
+            with patch('app.discord_client.time.monotonic', return_value=1000):
+                result = await first._req('POST', '/channels/123456/messages')
+                blocked = await second._req('GET', '/users/@me')
+            self.assertTrue(result['global'])
+            self.assertEqual(blocked['retry_after'], 120)
+            second.session.request.assert_not_called()
+            # Once the instructed deadline expires, the normal HTTP path is restored.
+            class Success(Response):
+                status = 200
+                async def text(self): return '{"id":"fixture"}'
+            second.session.request.return_value = Success()
+            with patch('app.discord_client.time.monotonic', return_value=1121):
+                success = await second._req('GET', '/users/@me')
+            self.assertEqual(success['id'], 'fixture')
+            second.session.request.assert_called_once()
+        finally:
+            _global_retry_deadlines.pop(first._rate_limit_key, None)
+
+    async def test_channel_rate_limit_does_not_set_global_deadline(self):
+        from unittest.mock import Mock
+        from app.discord_client import _global_retry_deadlines
+        class Response:
+            status = 429
+            headers = {}
+            async def text(self): return json.dumps({'retry_after':120, 'global':False})
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+        dc = Discord('channel-limit-fixture')
+        dc.session = Mock()
+        dc.session.request.return_value = Response()
+        result = await dc._req('POST', '/channels/123456/messages')
+        self.assertEqual(result['retry_after'], 120)
+        self.assertNotIn(dc._rate_limit_key, _global_retry_deadlines)

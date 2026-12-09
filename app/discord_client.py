@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import time
 import json
 import logging
 import math
@@ -14,6 +16,9 @@ log = logging.getLogger("autopost.discord")
 
 MAX_RETRY_429 = 3
 RETRY_INLINE_MAX = 60.0     # FIX-429
+
+# Shared by all REST clients for the same credential in this application process.
+_global_retry_deadlines: dict[bytes, float] = {}
 
 _HEADERS = {
     "Content-Type": "application/json",
@@ -39,6 +44,7 @@ class Discord:
     def __init__(self, token: str, proxy: str = ""):
         self.token = (token or "").strip()
         self.proxy = (proxy or "").strip()
+        self._rate_limit_key = hashlib.sha256(self.token.encode()).digest()
         self.session: Optional[aiohttp.ClientSession] = None
 
     async def __aenter__(self):
@@ -56,14 +62,22 @@ class Discord:
 
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str, "body": str}."""
+        deadline = _global_retry_deadlines.get(self._rate_limit_key, 0.0)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            return {"error": 429, "message": "Discord global rate limit: waiting for Retry-After",
+                    "retry_after": remaining, "global": True, "body": ""}
+        _global_retry_deadlines.pop(self._rate_limit_key, None)
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
                 txt = await r.text()
 
                 if r.status == 429:
                     wait = 5.0
+                    data = {}
                     try:
-                        wait = float(json.loads(txt).get("retry_after", r.headers.get("Retry-After", 5)))
+                        data = json.loads(txt)
+                        wait = float(data.get("retry_after", r.headers.get("Retry-After", 5)))
                     except Exception:
                         try:
                             wait = float(r.headers.get("Retry-After", 5))
@@ -71,6 +85,12 @@ class Discord:
                             pass
                     # Retry-After is a server instruction, not a locally capped delay.
                     wait = max(wait, 1.0) if math.isfinite(wait) else 60.0
+                    global_limit = (isinstance(data, dict) and data.get('global') is True) or r.headers.get('X-RateLimit-Global', '').lower() == 'true'
+                    if global_limit:
+                        until = time.monotonic() + wait
+                        _global_retry_deadlines[self._rate_limit_key] = max(until, _global_retry_deadlines.get(self._rate_limit_key, 0.0))
+                        return {"error": 429, "message": "Discord global rate limit: waiting for Retry-After",
+                                "retry_after": wait, "global": True, "body": txt}
                     if wait <= RETRY_INLINE_MAX and _retry < MAX_RETRY_429:
                         await asyncio.sleep(wait + 0.5)
                         return await self._req(method, path, _retry + 1, **kw)
