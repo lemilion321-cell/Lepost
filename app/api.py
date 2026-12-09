@@ -840,6 +840,25 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
         return {"valid": False, "message": result.get("message", "Gagal konek Discord")}
     return {"valid": True, "username": result.get("username", ""), "id": result.get("id", "")}
 
+def _ensure_unique_posting_account(db: Session, user: User, discord_id: str, token: str, exclude_id=None):
+    # Serialize add/edit checks for the same customer's list without a schema migration.
+    if db.get_bind().dialect.name == 'sqlite':
+        db.query(User).filter_by(id=user.id).update({User.id: User.id}, synchronize_session=False)
+    else:
+        db.query(User.id).filter_by(id=user.id).with_for_update().first()
+    owned = db.query(Account).filter_by(owner_id=user.id)
+    if exclude_id is not None:
+        owned = owned.filter(Account.id != exclude_id)
+    duplicate = owned.filter(Account.dc_id == discord_id).first() if discord_id else None
+    if duplicate is None:
+        for account in owned.filter(or_(Account.dc_id == '', Account.dc_id.is_(None))).all():
+            if _dec_token(account.token_enc) == token:
+                duplicate = account
+                break
+    if duplicate is not None:
+        raise HTTPException(409, "Akun Discord ini sudah ditambahkan. Gunakan entri yang sudah ada atau perbarui token pada entri tersebut.")
+
+
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
@@ -867,6 +886,7 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
             raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
         if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
             raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
+    _ensure_unique_posting_account(db, user, str(result.get("id", "")), token)
     a = Account(
         owner_id=user.id, label=data.label.strip(),
         token_enc=_enc_token(token), proxy=proxy, token_valid=True, token_checked_at=utcnow(),
@@ -924,6 +944,7 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
             if result["error"] == 401:
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token baru")
+        _ensure_unique_posting_account(db, user, str(result.get("id", "")), token, exclude_id=aid)
         acc.token_valid = True
         acc.token_checked_at = utcnow()
         acc.token_enc = _enc_token(token)

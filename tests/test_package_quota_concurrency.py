@@ -74,6 +74,37 @@ class PackageQuotaConcurrencyTests(unittest.TestCase):
         with self.Session() as db:
             self.assertEqual(db.query(Account).filter_by(owner_id=self.uid).count(), 2)
 
+    def test_simultaneous_duplicate_accounts_are_rejected_with_quota_available(self):
+        with self.Session() as db:
+            db.query(UserLicense).filter_by(user_id=self.uid).update({'max_accounts': 3})
+            db.commit()
+        gate = threading.Barrier(2, timeout=10)
+
+        class FakeDiscord:
+            def __init__(self, *args): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+            async def me(self):
+                gate.wait()
+                return {'username': 'test', 'id': '123456'}
+
+        def add(label):
+            with self.Session() as db:
+                try:
+                    user = db.get(User, self.uid)
+                    asyncio.run(api.add_account(api.AccountIn(label=label, token='testtoken12345'), user=user, db=db))
+                    return 200
+                except HTTPException as error:
+                    db.rollback()
+                    return error.status_code
+
+        with patch.object(api, 'Discord', FakeDiscord), ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(add, ('second', 'third')))
+        self.assertEqual(sorted(results), [200, 409])
+        with self.Session() as db:
+            self.assertEqual(db.query(Account).filter_by(owner_id=self.uid).count(), 2)
+            self.assertEqual(db.query(Account).filter_by(owner_id=self.uid, dc_id='123456').count(), 1)
+
     def test_simultaneous_schedule_additions_leave_only_one_available_slot(self):
         with self.Session() as db:
             user = db.get(User, self.uid)
@@ -108,10 +139,10 @@ class PackageQuotaConcurrencyTests(unittest.TestCase):
 
     def test_admin_can_increase_the_customer_quota(self):
         class FakeDiscord:
-            def __init__(self, *args): pass
+            def __init__(self, token, *args): self.token = token
             async def __aenter__(self): return self
             async def __aexit__(self, *args): pass
-            async def me(self): return {'username': 'test', 'id': '123456'}
+            async def me(self): return {'username': 'test', 'id': str(sum(map(ord, self.token)))}
 
         with self.Session() as db, patch.object(api, 'Discord', FakeDiscord):
             customer = db.get(User, self.uid)
@@ -120,7 +151,7 @@ class PackageQuotaConcurrencyTests(unittest.TestCase):
             db.commit()
             asyncio.run(api.add_account(api.AccountIn(label='second', token='testtoken12345'), user=customer, db=db))
             with self.assertRaises(HTTPException):
-                asyncio.run(api.add_account(api.AccountIn(label='third', token='testtoken12345'), user=customer, db=db))
+                asyncio.run(api.add_account(api.AccountIn(label='third', token='distincttoken12345'), user=customer, db=db))
             db.rollback()
             schedule = api.QueryIn(query_type='auto', bypass_data=[api.TargetIn(account_id=self.aid)],
                                    channel_id='123456789012345', content='test')
@@ -130,7 +161,7 @@ class PackageQuotaConcurrencyTests(unittest.TestCase):
                 api.add_query(schedule, user=customer, db=db)
             db.rollback()
             api.admin_patch_user(self.uid, api.UserPatch(max_accounts=3, max_queries=21), user=admin, db=db)
-            asyncio.run(api.add_account(api.AccountIn(label='third', token='testtoken12345'), user=customer, db=db))
+            asyncio.run(api.add_account(api.AccountIn(label='third', token='distincttoken12345'), user=customer, db=db))
             api.add_query(schedule, user=customer, db=db)
             self.assertEqual(db.query(Account).filter_by(owner_id=self.uid).count(), 3)
             self.assertEqual(db.query(Query).count(), 21)
