@@ -479,6 +479,7 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Token akan diperiksa saat akun disimpan.':'The token will be checked when you save the account.',
     'Menunggu post pertama':'Waiting for the first post',
     'Antrean aktivasi Auto Post dimulai.':'Auto Post activation queue started.',
     'Antrean aktivasi Bypass dimulai.':'Bypass activation queue started.',
