@@ -126,7 +126,7 @@ class Discord:
         """Kirim sinyal 'sedang mengetik...' ke channel. Berlaku 10 detik di Discord."""
         await self._req("POST", f"/channels/{ch}/typing")
 
-    async def send(self, ch: str, content: str, embed: Optional[dict] = None, react: str = "", typing_sim: bool = True):
+    async def send(self, ch: str, content: str, embed: Optional[dict] = None, react: str = "", typing_sim: bool = True, can_send=None):
         payload: dict = {}
         if content:
             payload["content"] = content
@@ -144,12 +144,19 @@ class Discord:
         if not payload:
             return {"error": "EMPTY", "message": "Pesan kosong (isi teks atau embed)", "body": ""}
 
+        if can_send is not None and not can_send():
+            return {"error": "CANCELLED", "message": "Schedule stopped"}
+
         # Typing simulation: selalu aktif, durasi 3-10 detik sesuai panjang teks
         if content:
             typing_delay = min(max(len(content) / 50.0, 3.0), 10.0)
-            await self._req("POST", f"/channels/{ch}/typing")
+            typing_result = await self._req("POST", f"/channels/{ch}/typing")
+            if typing_result.get("error") in (401, 403):
+                return typing_result
             await asyncio.sleep(typing_delay)
 
+        if can_send is not None and not can_send():
+            return {"error": "CANCELLED", "message": "Schedule stopped"}
         res = await self._req("POST", f"/channels/{ch}/messages", json=payload)
 
         if "error" not in res and react and res.get("id"):

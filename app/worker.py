@@ -322,6 +322,7 @@ def _posting_allowed(q_id: int) -> bool:
         return query.query_type != "bypass" or license_row.allow_bypass
 
 
+_POST_FORBIDDEN = "POST_FORBIDDEN"
 _INVALID_TOKEN = "INVALID_TOKEN"  # sentinel return value dari _validate_token
 _SKIPPED = "SKIPPED"  # akun di-skip karena slowmode/cooldown, coba akun berikutnya
 
@@ -357,6 +358,31 @@ async def _validate_token(acc: dict, qid: int):
     except Exception as e:
         _log(qid, "ERROR", f"[{acc['label']}] Error saat validasi token: {e}")
         return False
+
+
+async def _pause_restricted_account(account_id: int):
+    """Respect Discord's account-level sending restriction across existing schedules."""
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        if not account:
+            return
+        owner_id = account.owner_id
+    # Cancel queued activations before stopping rows, so a pending step cannot restart one.
+    from app.bulk_start import cancel
+    await asyncio.gather(cancel(owner_id, 'auto'), cancel(owner_id, 'bypass'))
+    with SessionLocal() as db:
+        affected = []
+        for query in db.query(Query).filter_by(status='active').all():
+            try:
+                ids = {int(target['account_id']) for target in json.loads(query.bypass_data or '[]')}
+            except (ValueError, TypeError, KeyError):
+                continue
+            if account_id in ids:
+                query.status = 'stopped'
+                affected.append(query.id)
+        db.commit()
+    for qid in affected:
+        _log(qid, 'INFO', 'Pengiriman dijeda: Discord membatasi akun pengirim. Periksa Status Akun di aplikasi Discord sebelum menjalankan kembali.')
 
 
 async def _post_once(cfg: dict, turn: int) -> bool:
@@ -399,13 +425,22 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], slow + 2.0)
             log.info("Query %s: cooldown akun %s dipercepat sesuai slowmode Discord (%ds)", qid, acc["label"], int(slow))
 
+        # Another worker may have stopped this schedule after a Discord restriction.
+        current = _load_cfg(qid)
+        if not current or current['status'] != 'active':
+            return False
+
         # Anti-dobel per AKUN: cek apakah akun ini boleh posting ke channel ini
         if not _claim_account_channel(acc_id, cfg["channel_id"], gap):
             _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
             return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
+        def still_active():
+            current = _load_cfg(qid)
+            return bool(current and current['status'] == 'active')
+
         log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
-        res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False))
+        res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=still_active)
         log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
@@ -415,14 +450,22 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             if wait <= RETRY_SLEEP_MAX:
                 _log(qid, "INFO", f"[{acc['label']}] Kena slowmode di #{chan}, nunggu {wait:.0f}s lalu kirim ulang.")
                 await asyncio.sleep(wait)
-                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False))
+                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=still_active)
 
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
+        if code == "CANCELLED":
+            return False
         if code == 401:
             _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Ganti token akun lewat menu Akun → Edit Token.")
             return _INVALID_TOKEN
+        elif code == 403:
+            _log(qid, 'ERROR', f"[{acc['label']}] Discord menolak pengiriman (403): {detail}"[:1000])
+            if 'access to sending messages in server channels has been limited' in detail.lower():
+                await _pause_restricted_account(acc_id)
+            # A permissions rejection must not rotate to another account or keep retrying.
+            return _POST_FORBIDDEN
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], retry_after)
@@ -611,7 +654,7 @@ async def run_query_loop(q_id: int):
 
                 attempted = await _post_once(cfg, cur_turn)
 
-                if attempted and attempted != _INVALID_TOKEN:
+                if attempted and attempted not in (_INVALID_TOKEN, _POST_FORBIDDEN):
                     async with lock:
                         # Pastikan turn belum berubah saat kita dapat lock
                         if _global_turn.get(owner_id, 0) == cur_turn:
@@ -627,7 +670,7 @@ async def run_query_loop(q_id: int):
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
 
-            if attempted == _INVALID_TOKEN:
+            if attempted in (_INVALID_TOKEN, _POST_FORBIDDEN):
                 db = SessionLocal()
                 try:
                     q = db.get(Query, q_id)
@@ -636,7 +679,8 @@ async def run_query_loop(q_id: int):
                         db.commit()
                 finally:
                     db.close()
-                _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
+                reason = "token tidak valid" if attempted == _INVALID_TOKEN else "Discord menolak izin pengiriman"
+                _log(q_id, "INFO", f"Query dihentikan otomatis karena {reason}.")
                 _mark_worker(q_id, "stopped")
                 return
             _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)

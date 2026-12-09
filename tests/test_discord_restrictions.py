@@ -1,0 +1,99 @@
+import asyncio
+import json
+import os
+import unittest
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
+
+os.environ['DB_URL'] = 'sqlite://'
+os.environ['JWT_SECRET'] = 'lepost-tests-only-jwt-secret'
+os.environ['TOKEN_ENC_SECRET'] = 'lepost-tests-only-token-secret'
+from app import worker
+from app.models import Base, engine, SessionLocal, User, Account, Query, UserLicense, utcnow
+from app.discord_client import Discord
+
+
+class DiscordRestrictionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        Base.metadata.create_all(engine)
+        self.db = SessionLocal()
+        for table in reversed(Base.metadata.sorted_tables):
+            self.db.execute(table.delete())
+        owner = User(username='owner', password_hash='fixture')
+        other = User(username='other', password_hash='fixture')
+        self.db.add_all([owner, other]); self.db.flush()
+        self.owner_id = owner.id
+        self.db.add(UserLicense(user_id=owner.id, expires_at=utcnow()+timedelta(days=7), allow_bypass=True))
+        self.accounts = [Account(owner_id=owner.id if i < 2 else other.id, label=str(i), token_enc='fixture') for i in range(3)]
+        self.db.add_all(self.accounts); self.db.flush()
+        self.queries = []
+        for ids in ([0], [0, 1], [1], [2]):
+            query = Query(query_type='bypass' if len(ids)>1 else 'auto', channel_id='123456',
+                          bypass_data=json.dumps([{'account_id':self.accounts[i].id, 'content':'test'} for i in ids]),
+                          content='test', status='active')
+            self.queries.append(query)
+            self.db.add(query)
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    async def run_rejected_post(self, message):
+        send = AsyncMock(return_value={'error':403, 'message':message})
+        class FakeDiscord:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+        dc = FakeDiscord()
+        dc.send = send
+        account = {'id':self.accounts[0].id, 'label':'test', 'user':'test', 'token':'fixture', 'proxy':''}
+        with patch.object(worker, 'Discord', return_value=dc), \
+             patch.object(worker, '_load_acc', return_value=account), \
+             patch.object(worker, '_channel_slowmode', AsyncMock(return_value=0)), \
+             patch.object(worker, '_claim_account_channel', return_value=True), \
+             patch('app.bulk_start.cancel', new_callable=AsyncMock) as cancel:
+            cfg = worker._load_cfg(self.queries[0].id)
+            result = await worker._post_once(cfg, 0)
+        send.assert_awaited_once()
+        return result, cancel
+
+    async def test_account_restriction_stops_affected_queries_and_cancels_start_all(self):
+        result, cancel = await self.run_rejected_post('Access to sending messages in server channels has been limited for the user')
+        self.assertEqual(result, worker._POST_FORBIDDEN)
+        self.db.expire_all()
+        self.assertEqual([q.status for q in self.queries], ['stopped', 'stopped', 'active', 'active'])
+        self.assertEqual({call.args for call in cancel.await_args_list}, {(self.owner_id, 'auto'), (self.owner_id, 'bypass')})
+
+    async def test_channel_permission_error_does_not_pause_other_channels(self):
+        result, cancel = await self.run_rejected_post('Missing Permissions')
+        self.assertEqual(result, worker._POST_FORBIDDEN)
+        cancel.assert_not_awaited()
+        self.db.expire_all()
+        self.assertEqual([q.status for q in self.queries[1:]], ['active'] * 3)
+
+    async def test_worker_exits_after_forbidden_response(self):
+        with patch.object(worker, '_validate_token', AsyncMock(return_value=True)), \
+             patch.object(worker, '_load_acc', return_value={'token':'fixture'}), \
+             patch.object(worker, '_initial_wait', return_value=0), \
+             patch.object(worker, '_post_once', AsyncMock(return_value=worker._POST_FORBIDDEN)) as send:
+            await asyncio.wait_for(worker.run_query_loop(self.queries[0].id), timeout=2)
+        self.db.expire_all()
+        self.assertEqual(self.queries[0].status, 'stopped')
+        send.assert_awaited_once()
+
+    async def test_typing_rejection_never_attempts_message_send(self):
+        dc = Discord('fixture')
+        dc._req = AsyncMock(return_value={'error':403,'message':'Access to sending messages in server channels has been limited for the user'})
+        result = await dc.send('123456', 'test', {})
+        self.assertEqual(result['error'], 403)
+        dc._req.assert_awaited_once_with('POST', '/channels/123456/typing')
+
+    async def test_stopping_during_typing_cancels_message_send(self):
+        dc = Discord('fixture')
+        dc._req = AsyncMock(return_value={})
+        active = [True]
+        async def stop_while_typing(_seconds):
+            active[0] = False
+        with patch('app.discord_client.asyncio.sleep', side_effect=stop_while_typing):
+            result = await dc.send('123456', 'test', {}, can_send=lambda: active[0])
+        self.assertEqual(result['error'], 'CANCELLED')
+        dc._req.assert_awaited_once_with('POST', '/channels/123456/typing')
