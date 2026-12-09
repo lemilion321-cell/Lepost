@@ -414,16 +414,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         slow = await _channel_slowmode(dc, cfg["channel_id"])
         gap = max(slow + 2.0, MIN_DELAY_SEC)
 
-        # Cek apakah akun ini masih cooldown di channel ini
-        db_remaining = _account_channel_cooldown_remaining(acc_id, cfg["channel_id"])
-        if db_remaining > 0 and slow == 0.0:
-            # Discord bilang ga ada slowmode → reset cooldown DB akun ini
-            _set_account_channel_cooldown(acc_id, cfg["channel_id"], 0)
-            log.info("Query %s: cooldown akun %s direset (Discord sudah clear slowmode)", qid, acc["label"])
-        elif db_remaining > 0 and db_remaining > slow + 2.0:
-            # Sisa cooldown DB lebih panjang dari slowmode Discord asli
-            _set_account_channel_cooldown(acc_id, cfg["channel_id"], slow + 2.0)
-            log.info("Query %s: cooldown akun %s dipercepat sesuai slowmode Discord (%ds)", qid, acc["label"], int(slow))
+        # Preserve the stored cooldown, including Discord Retry-After. Channel
+        # slowmode metadata cannot shorten an explicit API rate-limit deadline.
 
         # Another worker may have stopped this schedule after a Discord restriction.
         current = _load_cfg(qid)

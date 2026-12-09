@@ -97,3 +97,44 @@ class DiscordRestrictionTests(unittest.IsolatedAsyncioTestCase):
             result = await dc.send('123456', 'test', {}, can_send=lambda: active[0])
         self.assertEqual(result['error'], 'CANCELLED')
         dc._req.assert_awaited_once_with('POST', '/channels/123456/typing')
+
+    async def test_existing_cooldown_survives_zero_channel_slowmode(self):
+        from app.models import ChannelState
+        self.db.add(ChannelState(account_id=self.accounts[0].id, channel_id='123456', next_allowed_at=utcnow()+timedelta(hours=1)))
+        self.db.commit()
+        send = AsyncMock()
+        class FakeDiscord:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+        dc = FakeDiscord()
+        dc.send = send
+        with patch.object(worker, 'Discord', return_value=dc), \
+             patch.object(worker, '_load_acc', return_value={'token':'fixture','proxy':'','user':'test','label':'test'}), \
+             patch.object(worker, '_channel_slowmode', AsyncMock(return_value=0)):
+            await worker._post_once(worker._load_cfg(self.queries[0].id), 0)
+        send.assert_not_awaited()
+        self.assertGreater(worker._account_channel_cooldown_remaining(self.accounts[0].id, '123456'), 3500)
+
+    async def test_retry_after_longer_than_six_hours_is_preserved(self):
+        class Response:
+            status = 429
+            headers = {}
+            async def text(self): return json.dumps({'message':'Rate limited','retry_after':28800})
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+        from unittest.mock import Mock
+        dc = Discord('fixture')
+        dc.session = Mock()
+        dc.session.request.return_value = Response()
+        with patch('app.discord_client.asyncio.sleep', new_callable=AsyncMock) as sleep:
+            result = await dc._req('POST', '/channels/123456/messages')
+        self.assertEqual(result['retry_after'], 28800)
+        dc.session.request.assert_called_once()
+        sleep.assert_not_awaited()
+
+    async def test_typing_rate_limit_does_not_attempt_message_send(self):
+        dc = Discord('fixture')
+        dc._req = AsyncMock(return_value={'error':429,'message':'Rate limited','retry_after':120})
+        result = await dc.send('123456', 'test', {})
+        self.assertEqual(result['retry_after'], 120)
+        dc._req.assert_awaited_once_with('POST', '/channels/123456/typing')

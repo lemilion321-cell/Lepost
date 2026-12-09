@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 from typing import Optional
 from urllib.parse import quote
 
@@ -13,7 +14,6 @@ log = logging.getLogger("autopost.discord")
 
 MAX_RETRY_429 = 3
 RETRY_INLINE_MAX = 60.0     # FIX-429
-RETRY_AFTER_CAP = 21600.0   # FIX-429: slowmode maks 6 jam
 
 _HEADERS = {
     "Content-Type": "application/json",
@@ -69,7 +69,8 @@ class Discord:
                             wait = float(r.headers.get("Retry-After", 5))
                         except (TypeError, ValueError):
                             pass
-                    wait = min(max(wait, 1.0), RETRY_AFTER_CAP)
+                    # Retry-After is a server instruction, not a locally capped delay.
+                    wait = max(wait, 1.0) if math.isfinite(wait) else 60.0
                     if wait <= RETRY_INLINE_MAX and _retry < MAX_RETRY_429:
                         await asyncio.sleep(wait + 0.5)
                         return await self._req(method, path, _retry + 1, **kw)
@@ -151,7 +152,7 @@ class Discord:
         if content:
             typing_delay = min(max(len(content) / 50.0, 3.0), 10.0)
             typing_result = await self._req("POST", f"/channels/{ch}/typing")
-            if typing_result.get("error") in (401, 403):
+            if typing_result.get("error") in (401, 403, 429):
                 return typing_result
             await asyncio.sleep(typing_delay)
 
