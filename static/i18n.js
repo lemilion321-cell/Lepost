@@ -479,8 +479,6 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
-    "Akun Discord ini sudah ditambahkan. Gunakan entri yang sudah ada atau perbarui token pada entri tersebut.":"This Discord account is already added. Use its existing entry or update the token there.",
-    'Token akan diperiksa saat akun disimpan.':'The token will be checked when you save the account.',
     'Menunggu post pertama':'Waiting for the first post',
     'Antrean aktivasi Auto Post dimulai.':'Auto Post activation queue started.',
     'Antrean aktivasi Bypass dimulai.':'Bypass activation queue started.',

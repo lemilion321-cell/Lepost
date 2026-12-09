@@ -1855,13 +1855,33 @@ function openAccounts(opener) {
   navigate('accounts');
 }
 
+let _tokenCheckTimer = null;
 function setupTokenCheck() {
-  const input = $('acc-token');
+  const inp = $('acc-token');
   const status = $('acc-token-status');
-  if (!input || !status) return;
-  input.addEventListener('input', () => {
+  if (!inp || !status) return;
+  inp.addEventListener('input', () => {
+    clearTimeout(_tokenCheckTimer);
+    const token = inp.value.trim();
+    if (!token || token.length < 20) { status.textContent = ''; return; }
     status.style.color = 'var(--muted)';
-    status.textContent = input.value.trim() ? 'Token akan diperiksa saat akun disimpan.' : '';
+    status.textContent = 'Mengecek token...';
+    _tokenCheckTimer = setTimeout(async () => {
+      try {
+        const proxy = $('acc-proxy')?.value.trim() || '';
+        const res = await api('/accounts/check-token', { method: 'POST', body: JSON.stringify({ token, proxy }) });
+        if (res.valid) {
+          status.style.color = 'var(--go)';
+          status.textContent = `✓ Valid — @${res.username}`;
+        } else {
+          status.style.color = 'var(--stop)';
+          status.textContent = `✗ ${res.message}`;
+        }
+      } catch (e) {
+        status.style.color = 'var(--stop)';
+        status.textContent = `✗ ${e.message}`;
+      }
+    }, 800);
   });
 }
 
