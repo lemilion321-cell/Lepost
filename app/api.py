@@ -999,6 +999,31 @@ def list_queries(user: User = Depends(current_user), db: Session = Depends(get_d
     return [_q_out(q) for q in _visible_queries(db, user)]
 
 
+@router.get("/queries/{query_type}/start-all")
+def bulk_start_status(query_type: Literal["auto", "bypass"], user: User = Depends(current_user)):
+    from app.bulk_start import status
+    return status(user.id, query_type)
+
+
+@router.post("/queries/{query_type}/start-all")
+async def start_queries_sequentially(query_type: Literal["auto", "bypass"], user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from app.bulk_start import start
+    if query_type == "bypass":
+        _require_feature(db, user, "allow_bypass")
+    else:
+        _require_active_license(db, user)
+    ids = [q.id for q in _visible_queries(db, user)
+           if q.query_type == query_type and q.status != "active"]
+    return start(user.id, query_type, ids)
+
+
+@router.delete("/queries/{query_type}/start-all")
+async def cancel_bulk_start(query_type: Literal["auto", "bypass"], user: User = Depends(current_user)):
+    from app.bulk_start import cancel
+    await cancel(user.id, query_type)
+    return {"ok": True}
+
+
 @router.post("/queries")
 def add_query(data: QueryIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if data.query_type == "bypass":

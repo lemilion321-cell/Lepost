@@ -99,10 +99,10 @@ async def manager_loop(app: FastAPI):
         _mark_scheduler("running")
         db = SessionLocal()
         try:
-            active_qs = db.query(Query).filter_by(status="active").all()
+            active_qs = db.query(Query).filter_by(status="active").order_by(Query.id).all()
             active_ids = {q.id for q in active_qs}
             tasks = app.state.tasks
-            new_qids = [qid for qid in active_ids if tasks.get(qid) is None or tasks[qid].done()]
+            new_qids = [qid for qid in sorted(active_ids) if tasks.get(qid) is None or tasks[qid].done()]
             for i, qid in enumerate(new_qids):
                 if i > 0:
                     _mark_scheduler("running")

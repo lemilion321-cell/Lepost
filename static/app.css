@@ -1766,3 +1766,19 @@ body.sidebar-lock { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   [data-view="admin"] *, [data-view="admin"] *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Language controls share the existing copper and dark surface palette. */
+.land-header-actions{display:flex;align-items:center;gap:10px}
+.language-switch{display:inline-flex;flex-shrink:0;gap:2px;padding:3px;border:1px solid var(--line,#353239);border-radius:9px;background:var(--surface,#191b22)}
+.language-switch button{min-width:33px;min-height:36px;padding:5px 7px;border:0;border-radius:6px;background:transparent;color:var(--muted,#b5b4ba);font-family:inherit;font-size:12px;font-weight:700;line-height:1.2;cursor:pointer}
+.language-switch button[aria-pressed="true"]{background:#c67e4c;color:#100c09}
+.language-switch button:focus-visible{outline:2px solid #e2a67e;outline-offset:2px}
+.topbar>.language-switch{order:3;margin-left:auto}
+@media(max-width:390px){.land-header-actions{gap:7px}.language-switch button{min-width:29px;padding:5px}.topbar{gap:7px!important}}
+/* Allow translated action labels to wrap within the existing account cards. */
+.acc-card{min-width:0}
+.acc-card-actions>.btn{min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:480px){.acc-card-actions{grid-template-columns:repeat(3,minmax(0,1fr)) 36px!important}.acc-card-actions>.btn{padding-inline:5px}}
+@media(max-width:480px){html[lang="en"] [data-view="accounts"] .page-head{flex-wrap:wrap;gap:12px}}
+
+#view-login .join-discord .discord-join-icon{width:20px;height:20px;flex-shrink:0;fill:currentColor;stroke:none}

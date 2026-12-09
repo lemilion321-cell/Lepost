@@ -95,7 +95,7 @@ function fmtDur(sec) {
 function dayLabel(date) {
   if (!date) return '-';
   const d = new Date(date + 'T00:00:00Z');
-  return isNaN(d) ? '-' : d.toLocaleDateString('id-ID', { weekday: 'short', timeZone: 'UTC' });
+  return isNaN(d) ? '-' : d.toLocaleDateString((window.lepostLocale?.() || 'id-ID'), { weekday: 'short', timeZone: 'UTC' });
 }
 function nextOf(q) {
   if (!q) return '';
@@ -293,8 +293,8 @@ function openLicense(opener) {
   const row = (k, v) =>
     `<div class="acc-row"><div class="acc-text"><p class="acc-meta">${k}</p><p class="acc-name">${v}</p></div></div>`;
   $('lic-info').innerHTML = m.is_admin
-    ? row('Akun', esc(m.discord_name || m.username) + ' (admin)')
-    : row('Akun', esc(m.discord_name || m.username))
+    ? row('Akun', '<span data-user-content>' + esc(m.discord_name || m.username) + '</span>' + ' (admin)')
+    : row('Akun', '<span data-user-content>' + esc(m.discord_name || m.username) + '</span>')
       + row('Discord ID', esc(m.discord_id || 'Belum tertaut'))
       + row('Paket', !m.has_license ? 'Belum ada paket' : m.expired ? 'Kedaluwarsa' : m.plan_name ? esc(m.plan_name[0].toUpperCase() + m.plan_name.slice(1)) : 'Aktif')
       + (m.has_license ? row('Sisa masa aktif', m.expired ? 'Habis' : esc(fmtLeft(m.seconds_left)))
@@ -328,7 +328,7 @@ async function loadBroadcastBanner() {
     const dismissBtn = bc.user_broadcast_id
       ? `<button onclick="dismissUserBroadcast(${bc.user_broadcast_id})" style="margin-top:8px;padding:4px 12px;border:none;border-radius:6px;cursor:pointer;background:rgba(0,0,0,0.15);color:inherit;font-size:0.85em;">Tutup</button>`
       : '';
-    banner.innerHTML = `<div><p class="notice-title">${bc.type === 'danger' ? 'Penting' : bc.type === 'warn' ? 'Perhatian' : 'Info'}</p><p class="notice-msg">${esc(bc.message)}</p>${dismissBtn}</div>`;
+    banner.innerHTML = `<div><p class="notice-title">${bc.type === 'danger' ? 'Penting' : bc.type === 'warn' ? 'Perhatian' : 'Info'}</p><p class="notice-msg" data-user-content>${esc(bc.message)}</p>${dismissBtn}</div>`;
     const main = $('main');
     if (main) main.prepend(banner);
   } catch { /* broadcast optional, abaikan error */ }
@@ -423,7 +423,7 @@ function setAdminTab(tab) {
 function openAdmin(opener) { navigate('admin'); }
 
 const fmtDate = iso => iso
-  ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+  ? new Date(iso).toLocaleDateString((window.lepostLocale?.() || 'id-ID'), { day: 'numeric', month: 'short', year: 'numeric' })
   : '-';
 
 function filterAdminRows(listId, searchId, statusId) {
@@ -545,7 +545,7 @@ async function loadAdminStaff() {
     const items = result.items || [];
     box.innerHTML = items.length ? items.map(item => `
       <div class="acc-row row-top">
-        <div><p class="acc-name">${esc(item.username)} <span class="muted">#${esc(String(item.user_id))}</span></p><p class="acc-meta">${esc(item.role)} · ${esc(fmtDate(item.created_at))}</p></div>
+        <div><p class="acc-name" data-user-content>${esc(item.username)} <span class="muted">#${esc(String(item.user_id))}</span></p><p class="acc-meta">${esc(item.role)} · ${esc(fmtDate(item.created_at))}</p></div>
         <button type="button" class="btn btn-sm btn-danger" onclick="removeAdminStaff(${Number(item.user_id)})">Hapus role</button>
       </div>`).join('') : '<p class="hint">Belum ada staff tambahan.</p>';
   } catch (e) {
@@ -661,7 +661,7 @@ async function loadAdminStats() {
             .map(u => `
               <div class="acc-row col">
                 <div class="row-top">
-                  <p class="acc-name">${esc(u.discord_name || u.username)}</p>
+                  <p class="acc-name" data-user-content>${esc(u.discord_name || u.username)}</p>
                   <span class="badge badge-ok">Aktif</span>
                 </div>
                 <p class="acc-meta">Sisa ${esc(fmtLeft(u.seconds_left))} · akun ${u.accounts}/${lim(u.max_accounts)} · query ${u.queries}/${lim(u.max_queries)}</p>
@@ -737,7 +737,7 @@ async function loadBroadcastCurrent() {
       box.innerHTML = '<p class="hint">Tidak ada broadcast aktif.</p>';
       return;
     }
-    box.innerHTML = `<div class="notice notice-${esc(r.type||'info')}"><div><p class="notice-title">Broadcast aktif</p><p class="notice-msg">${esc(r.message)}</p></div></div>`;
+    box.innerHTML = `<div class="notice notice-${esc(r.type||'info')}"><div><p class="notice-title">Broadcast aktif</p><p class="notice-msg" data-user-content>${esc(r.message)}</p></div></div>`;
   } catch { box.innerHTML = '<p class="hint">Gagal memuat broadcast.</p>'; }
 }
 
@@ -1019,8 +1019,8 @@ async function loadUserNotes(id) {
     const items = result.items || [];
     box.innerHTML = items.length ? items.map(item => `
       <div class="acc-row col">
-        <div class="row-top"><p class="acc-name">${esc(item.author)}</p><span class="badge badge-adm">${esc(fullTime(item.created_at))}</span></div>
-        <p class="acc-meta" style="white-space:pre-wrap">${esc(item.note)}</p>
+        <div class="row-top"><p class="acc-name" data-user-content>${esc(item.author)}</p><span class="badge badge-adm">${esc(fullTime(item.created_at))}</span></div>
+        <p data-user-content class="acc-meta" style="white-space:pre-wrap">${esc(item.note)}</p>
       </div>`).join('') : '<p class="hint">Belum ada catatan internal.</p>';
   } catch (e) {
     box.innerHTML = errorBlock('Catatan gagal dimuat', e.message);
@@ -1072,7 +1072,7 @@ async function viewUserLogs(id, name) {
           const err = l.level === 'ERROR', ok = l.level === 'SUCCESS';
           const cls = err ? 'lvl-err' : ok ? 'lvl-ok' : 'lvl-info';
           const label = err ? 'Error' : ok ? 'Sukses' : 'Info';
-          const ts = l.created_at ? new Date(l.created_at).toLocaleString('id-ID') : '';
+          const ts = l.created_at ? new Date(l.created_at).toLocaleString((window.lepostLocale?.() || 'id-ID')) : '';
           return `<li>
             <time class="log-time">${ts}</time>
             <span class="lvl ${cls}">${label}</span>
@@ -1279,6 +1279,7 @@ function loadView(tab) {
   if (tab === 'support') return;
   if (tab === 'auto-reply') return loadAutoReply();
   if (tab === 'rpc') return loadRpcAccounts();
+  if (tab === 'bypass' || tab === 'posts') refreshBulkStart(tab === 'posts' ? 'auto' : 'bypass');
   if (tab === 'accounts') { loadAccounts().then(ok => { if (ok) renderAccountList(); else $('acc-list').innerHTML = errorBlock('Akun belum bisa dimuat', 'Periksa koneksi lalu coba lagi.'); }); return; }
   if (tab === 'admin') { setAdminTab(_activeAdminTab); return; }
   return loadQueries();
@@ -1341,7 +1342,7 @@ async function loadStats() {
     if (cardActive) cardActive.classList.toggle('is-live', on);
     const hero = $('hero');
     if (hero) hero.classList.toggle('is-live', on);
-    setText('hero-date', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' }));
+    setText('hero-date', new Date().toLocaleDateString((window.lepostLocale?.() || 'id-ID'), { weekday: 'long', day: 'numeric', month: 'long' }));
     setText('hero-title', on ? `${s.active} query sedang berjalan` : 'Semua query sedang berhenti');
     setText('hero-sub', on
       ? `${s.posts_24h ?? 0} post sukses dalam 24 jam terakhir`
@@ -2282,6 +2283,8 @@ const countLabel = arr =>
 
 function toggleBtn(id, on) {
   const b = $(id); if (!b) return;
+  const type = id === 'btn-toggle-auto' ? 'auto' : 'bypass';
+  if (bulkStartJobs[type].active) on = true;
   b.innerHTML = on ? `${icon('stop')}Stop semua` : `${icon('play')}Start semua`;
   b.className = `btn ${on ? 'btn-stop' : 'btn-start'}`;
 }
@@ -2314,7 +2317,7 @@ function cardHtml(q, n) {
   if (bypass) accChip = `${icon('users')}<span>${cnt} akun</span>`;
   else {
     const a = state.accounts.find(x => x.id === accs[0]?.account_id);
-    accChip = `${icon('users')}<span>${esc(a ? a.label : 'Akun ?')}</span>`;
+    accChip = `${icon('users')}<span data-user-content>${esc(a ? a.label : 'Akun ?')}</span>`;
   }
   return `<article class="qcard${on ? ' is-on' : ''}">
     <div class="qhead">
@@ -2352,11 +2355,12 @@ function renderQueryFilter(auto) {
   if (!accounts.has(state.filterAcc)) state.filterAcc = 'all';
   const options = [{id: 'all', label: 'Semua akun', count: auto.length}, ...accounts.values()];
   setText('post-account-filter-label', accounts.get(state.filterAcc)?.label || 'Semua akun');
+  $('post-account-filter-label').toggleAttribute('data-user-content', state.filterAcc !== 'all');
   if (!changed('post-account-options', [state.filterAcc, options])) return;
 
   $('post-account-filter-options').innerHTML = options.map(({id, label, count}) => `
     <button type="button" data-filter-acc="${esc(id)}" aria-pressed="${id === state.filterAcc}">
-      <span>${esc(label)}</span><span class="post-account-count">${count}</span>
+      <span ${id === 'all' ? '' : 'data-user-content'}>${esc(label)}</span><span class="post-account-count">${count}</span>
     </button>`).join('') + (accounts.size ? '' : '<p>Belum ada akun dengan Auto Post.</p>');
 }
 
@@ -2430,18 +2434,57 @@ async function delQ(id) {
   try { await api(`/queries/${id}`, { method: 'DELETE' }); toast('Query dihapus.'); refreshNow(); } catch(e) { toast(e.message || 'Gagal hapus query.', true); return; }
 }
 
+const bulkStartJobs = {auto:{active:false}, bypass:{active:false}};
+const bulkStartPolls = {auto:null, bypass:null};
+async function refreshBulkStart(type) {
+  try {
+    const previouslyActive = bulkStartJobs[type].active;
+    const job = await api(`/queries/${type}/start-all`);
+    bulkStartJobs[type] = job;
+    const route = type === 'auto' ? 'posts' : 'bypass';
+    const label = type === 'auto' ? 'Auto Post' : 'Bypass';
+    if (currentRoute() === route && (previouslyActive || job.active)) await loadQueries();
+    const progress = $(`${type}-start-progress`);
+    progress.hidden = !job.active && (!job.total || (job.completed === job.total && !job.failed));
+    if (!job.active && !progress.hidden) progress.textContent = `Antrean ${label} berhenti: ${job.completed}/${job.total} diproses · ${job.failed} gagal`;
+    if (job.active) {
+      progress.textContent = `Memulai ${label} ${job.completed}/${job.total} · jeda 10 detik antaraktivasi`;
+      toggleBtn(`btn-toggle-${type}`, true);
+      if (!bulkStartPolls[type]) bulkStartPolls[type] = setInterval(() => refreshBulkStart(type), 2000);
+    } else {
+      clearInterval(bulkStartPolls[type]);
+      bulkStartPolls[type] = null;
+      toggleBtn(`btn-toggle-${type}`, type === 'auto' ? state.isAutoAll : state.isBypassAll);
+    }
+  } catch { /* A later view refresh can recover the job state. */ }
+}
+
+const bulkActionsBusy = new Set();
 async function toggleAll(type) {
+  if (bulkActionsBusy.has(type)) return;
+  bulkActionsBusy.add(type);
   try {
     const list = await fetchQueries();
-    const targets = list.filter(q => q.query_type === type);
+    let targets = list.filter(q => q.query_type === type);
     if (!targets.length) return toast('Belum ada query di daftar ini.', true);
-    const wasOn = targets.length > 0 && targets.every(q => q.status === 'active');
+    await refreshBulkStart(type);
+    const wasOn = bulkStartJobs[type].active || (targets.length > 0 && targets.every(q => q.status === 'active'));
     const next  = wasOn ? 'stopped' : 'active';
     const label = type === 'auto' ? 'Auto Post' : 'Bypass';
     if (!(await ask(
       `${wasOn ? 'Stop' : 'Start'} semua ${label}?`,
       `${targets.length} query akan ${wasOn ? 'dihentikan' : 'dijalankan'}.`,
       wasOn ? 'Stop' : 'Start', wasOn))) return;
+    if (next === 'active') {
+      await api(`/queries/${type}/start-all`, {method:'POST'});
+      await refreshBulkStart(type);
+      toast(`Antrean aktivasi ${label} dimulai.`);
+      refreshNow();
+      return;
+    }
+    await api(`/queries/${type}/start-all`, {method:'DELETE'});
+    targets = (await fetchQueries()).filter(q => q.query_type === type);
+    await refreshBulkStart(type);
     const results = await Promise.allSettled(
       targets.filter(q => q.status !== next)
         .map(q => api(`/queries/${q.id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) }))
@@ -2451,6 +2494,7 @@ async function toggleAll(type) {
     else toast(`Semua ${label} ${next === 'active' ? 'dijalankan' : 'dihentikan'}.`);
     refreshNow();
   } catch (e) { toast(e.message, true); }
+  finally { bulkActionsBusy.delete(type); }
 }
 
 async function cloneQ(id) {
@@ -3087,9 +3131,9 @@ function loadRpcPage() {
         ${img ? `<img src="${esc(img)}" style="width:60px;height:60px;border-radius:8px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:60px;height:60px;border-radius:8px;background:#2e3038;flex-shrink:0"></div>'}
         <div>
           <p style="font-size:0.8em;color:#b0b4c1;margin:0">${typeLabel}</p>
-          <p style="margin:2px 0;font-weight:600">${esc(name)}</p>
-          ${details ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(details)}</p>` : ''}
-          ${state ? `<p style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(state)}</p>` : ''}
+          <p data-user-content style="margin:2px 0;font-weight:600">${esc(name)}</p>
+          ${details ? `<p data-user-content style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(details)}</p>` : ''}
+          ${state ? `<p data-user-content style="font-size:0.85em;margin:0;color:#b0b4c1">${esc(state)}</p>` : ''}
         </div>
       </div>`;
   }
@@ -3284,3 +3328,5 @@ if (landingMenu) {
   });
   new MutationObserver(scan).observe(root, {childList:true, subtree:true});
 })();
+
+window.addEventListener('lepost-language-change', () => { if (state.me && currentRoute() === 'dashboard') loadStats(); });
