@@ -1884,54 +1884,17 @@ function renderBypassAccounts() {
   filterBypassAccounts();
 }
 
-let accountDeletionPending = false;
 async function hapusAkun(id) {
-  if (accountDeletionPending) return;
-  accountDeletionPending = true;
-  let deleted = 0, confirmed = false, related = [];
-  const english = window.lepostLocale?.() === 'en-US';
+  const acc = state.accounts.find(a => a.id === id);
+  if (!(await ask('Hapus akun ini?', `${acc ? acc.label : 'Akun'}. Query yang memakai akun ini bisa gagal jalan.`, 'Hapus'))) return;
   try {
-    const acc = state.accounts.find(a => a.id === id);
-    // Fetch a fresh list so the confirmation covers the actual affected queries.
-    const queries = await api('/queries');
-    related = queries.filter(q => (q.bypass_data || []).some(target => Number(target.account_id) === Number(id)));
-    const channels = related.slice(0, 8).map(q => `#${q.id} · ${q.channel_name || q.channel_id}`).join('\n');
-    const more = related.length > 8 ? (english ? `\n… and ${related.length - 8} more.` : `\n… dan ${related.length - 8} lainnya.`) : '';
-    const shared = related.some(q => new Set((q.bypass_data || []).map(target => Number(target.account_id))).size > 1);
-    const description = related.length
-      ? (english
-        ? `Delete account "${acc?.label || id}" and ${related.length} related queries? Active queries will be stopped, then these queries and their logs will be deleted.\n\n${channels}${more}`
-        : `Hapus akun "${acc?.label || id}" beserta ${related.length} query terkait? Query aktif akan dihentikan, lalu query dan log terkait dihapus.\n\n${channels}${more}`)
-        + (shared ? (english
-          ? '\n\nIncludes shared Bypass queries: the entire query will be deleted, including its configuration for other accounts. Other accounts will remain.'
-          : '\n\nTermasuk query Bypass bersama: seluruh query ikut dihapus, termasuk pengaturan untuk akun lain di dalamnya. Akun lainnya tetap ada.') : '')
-      : (english ? `Delete account "${acc?.label || id}"? No queries use this account.` : `Hapus akun "${acc?.label || id}"? Tidak ada query yang memakai akun ini.`);
-    confirmed = await ask(related.length ? 'Hapus akun & query terkait?' : 'Hapus akun ini?', description,
-      related.length ? 'Hapus akun & query' : 'Hapus');
-    if (!confirmed) return;
-    // Use the existing owner-checked stop/delete APIs. Never remove a query
-    // that appeared after the confirmation; the account endpoint will refuse it.
-    for (const query of related) {
-      await api(`/queries/${query.id}`, {method:'PATCH', body:JSON.stringify({status:'stopped'})});
-      await api(`/queries/${query.id}`, {method:'DELETE'});
-      deleted++;
-    }
-    await api(`/accounts/${id}`, {method:'DELETE'});
     tokenRetryAt.delete(id);
-    toast(related.length ? 'Akun dan query terkait dihapus.' : 'Akun dihapus.');
-  } catch (error) {
-    const progress = confirmed && related.length
-      ? (english ? `Stopped after deleting ${deleted}/${related.length} queries. ` : `Proses terhenti setelah menghapus ${deleted}/${related.length} query. `) : '';
-    toast(progress + error.message, true);
-  } finally {
-    accountDeletionPending = false;
-    if (confirmed) {
-      await loadAccounts();
-      renderAccountList(true);
-      await loadQueries();
-      loadStats();
-    }
-  }
+    await api(`/accounts/${id}`, { method: 'DELETE' });
+    await loadAccounts();
+    renderAccountList();
+    loadStats();
+    toast('Akun dihapus.');
+  } catch (e) { toast(e.message, true); }
 }
 
 async function editLabel(id, currentLabel) {

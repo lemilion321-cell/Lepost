@@ -1811,7 +1811,6 @@ body.sidebar-lock { overflow: hidden; }
   #acc-list .account-delete-label { display:inline; }
 }
 
-#confirm-msg { white-space:pre-line; overflow-wrap:anywhere; }
 
 /* The account delete action has a text label on mobile, so it must not
    inherit the fixed square width used by icon-only buttons. */
