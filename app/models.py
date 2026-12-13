@@ -58,6 +58,7 @@ class User(Base):
 
 class Account(Base):
     __tablename__ = "accounts"
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     label: Mapped[str] = mapped_column(String(64))
@@ -266,6 +267,10 @@ def _migrate():
     if "accounts" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("accounts")}
         with engine.begin() as con:
+            if "deleted_at" not in cols:
+                if engine.dialect.name != 'sqlite':
+                    raise RuntimeError("Jalankan scripts/prepare_account_removal.py sebelum restart LePost.")
+                con.execute(text("ALTER TABLE accounts ADD COLUMN deleted_at TIMESTAMP"))
             if "token_valid" not in cols:
                 con.execute(text("ALTER TABLE accounts ADD COLUMN token_valid BOOLEAN"))
             if "token_checked_at" not in cols:

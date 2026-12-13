@@ -484,7 +484,7 @@
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-post-title">
     <div class="dlg-head"><h2 id="dlg-post-title" class="dlg-title">Buat Post</h2><button type="button" class="btn btn-icon" data-act="close" data-dialog="dlg-post" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <form id="form-post" class="stack" novalidate>
-      <input type="hidden" id="post-id">
+      <input type="hidden" id="post-id"><div id="post-removed-messages" hidden></div>
       <div class="field">
         <span class="label" id="post-acc-field-label">Akun</span>
         <select id="post-acc" hidden aria-label="Akun"></select>
@@ -514,7 +514,7 @@
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-bypass-title">
     <div class="dlg-head"><h2 id="dlg-bypass-title" class="dlg-title">Buat Bypass</h2><button type="button" class="btn btn-icon" data-act="close" data-dialog="dlg-bypass" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <form id="form-bypass" class="stack" novalidate>
-      <input type="hidden" id="bypass-id">
+      <input type="hidden" id="bypass-id"><div id="bypass-removed-messages" hidden></div>
       <fieldset class="field-set">
         <legend class="label">Pilih akun <span class="muted">(minimal 2)</span></legend>
         <div class="set-tools"><span id="bypass-count" class="hint">0 akun dipilih</span><button type="button" class="link-btn" data-act="select-all">Pilih semua</button></div>
@@ -674,7 +674,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=10"></script>
-  <script src="/static/app.js?v=92" onerror="document.documentElement.removeAttribute('data-lepost-app-entry')"></script>
+  <script src="/static/i18n.js?v=11"></script>
+  <script src="/static/app.js?v=93" onerror="document.documentElement.removeAttribute('data-lepost-app-entry')"></script>
 </body>
 </html>

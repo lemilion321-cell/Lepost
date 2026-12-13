@@ -479,6 +479,18 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Akun sudah dihapus. Pilih akun pengganti lewat Edit.':'The account was removed. Choose a replacement account under Edit.',
+    'Akun query belum cukup. Edit query dan pilih akun pengganti; pesan tetap tersimpan.':'Not enough accounts. Edit the query and choose a replacement; messages are preserved.',
+    'Referensi akun tidak konsisten. Akun belum dihapus; hubungi owner.':'The account references are inconsistent. The account was not removed; contact the owner.',
+
+    'Akun dihapus. Query dan log tetap tersimpan.':'Account removed. Queries and logs are preserved.',
+    'Pesan dari akun yang dihapus':'Messages from removed accounts',
+    'Pesan tetap tersimpan. Pilih akun pengganti lewat Edit untuk melanjutkan.':'Messages are preserved. Choose a replacement account under Edit to continue.',
+    'Pesan tersimpan':'Saved message',
+    'Pilih akun pengganti':'Choose a replacement account',
+    'Pilih akun pengganti lewat Edit':'Choose a replacement account under Edit',
+    'Akun belum cukup. Pilih akun pengganti lewat Edit.':'Not enough accounts. Choose a replacement account under Edit.',
+
     'Cari akun':'Search accounts',
     'Cari nama atau username akun':'Search account name or username',
     'Tidak ada akun yang cocok.':'No matching accounts.',
@@ -500,6 +512,7 @@
   function translate(text) {
     if (messages[text]) return messages[text];
     const patterns = [
+      [/^(.*?)\. Query dan log tetap tersimpan\. Query terkait dihentikan sementara\. Pesan akun yang dihapus tetap dapat dibaca lewat Edit\.$/, '$1. Queries and logs are preserved. Related queries will be paused. Messages from the removed account remain available under Edit.'],
       [/^\+(\d+) dalam 24 jam$/, '+$1 in the past 24 hours'],
       [/^dari (\d+) query total$/, 'of $1 total queries'],
       [/^(\d+)% gagal dalam 7 hari terakhir$/, '$1% failed in the past 7 days'],

@@ -63,8 +63,11 @@ class PackagePermissionTests(unittest.IsolatedAsyncioTestCase):
         from app.models import Query
         from app.worker import _posting_allowed
 
+        second = Account(owner_id=self.user.id, label='second', token_enc='test')
+        self.db.add(second)
+        self.db.flush()
         query = Query(query_type="bypass", channel_id="123456", status="active",
-                      bypass_data=json.dumps([{"account_id": self.account.id}]))
+                      bypass_data=json.dumps([{"account_id": self.account.id}, {"account_id": second.id}]))
         self.license.allow_bypass = True
         self.db.add(query)
         self.db.commit()

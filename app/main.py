@@ -230,7 +230,7 @@ async def lifespan(app: FastAPI):
         from app.discord_client import Discord
         from app.api import _dec_token as _dec
         _db = _SL()
-        _accs = _db.query(Account).filter((Account.dc_id == None) | (Account.dc_id == "")).all()
+        _accs = _db.query(Account).filter(Account.deleted_at.is_(None), (Account.dc_id == None) | (Account.dc_id == "")).all()
         for _a in _accs:
             try:
                 _tok = _dec(_a.token_enc)
@@ -253,7 +253,7 @@ async def lifespan(app: FastAPI):
         from cryptography.fernet import Fernet
         _fernet = Fernet(TOKEN_ENC_KEY)
         _db = SessionLocal()
-        _accs = _db.query(Account).all()
+        _accs = _db.query(Account).filter(Account.deleted_at.is_(None)).all()
         _plaintext_count = 0
         for _a in _accs:
             try:

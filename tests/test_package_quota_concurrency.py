@@ -163,7 +163,7 @@ class PackageQuotaConcurrencyTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(10))
                 with self.Session() as db:
-                    api.del_account(self.aid, user=db.get(User, self.uid), db=db)
+                    asyncio.run(api.del_account(self.aid, user=db.get(User, self.uid), db=db))
             finally:
                 release.set()
             self.assertEqual(pending.result(timeout=10), 403)

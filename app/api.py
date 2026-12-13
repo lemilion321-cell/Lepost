@@ -184,7 +184,7 @@ def _get_query(db: Session, qid: int, user: User) -> Query:
 
 def _get_account(db: Session, aid: int, user: User) -> Account:
     acc = db.get(Account, aid)
-    if not acc or acc.owner_id != user.id:
+    if not acc or acc.owner_id != user.id or acc.deleted_at is not None:
         raise HTTPException(404, "Akun ga ketemu")
     return acc
 
@@ -192,9 +192,12 @@ def _get_account(db: Session, aid: int, user: User) -> Account:
 def _check_targets(db: Session, user: User, targets):
     if not targets:
         raise HTTPException(400, "Pilih minimal 1 akun")
-    owned = _owned_ids(db, user)
+    owned = {aid for aid, in db.query(Account.id).filter(Account.owner_id == user.id, Account.deleted_at.is_(None)).all()}
     for t in targets:
         if t.account_id not in owned:
+            archived = db.query(Account.id).filter(Account.id == t.account_id, Account.owner_id == user.id, Account.deleted_at.isnot(None)).first()
+            if archived:
+                raise HTTPException(403, "Akun sudah dihapus. Pilih akun pengganti lewat Edit.")
             raise HTTPException(403, f"Akun ID {t.account_id} bukan punyamu")
 
 
@@ -208,11 +211,20 @@ def _check_webhook(url: str):
         raise HTTPException(400, "Webhook harus URL webhook Discord")
 
 
-def _q_out(q: Query) -> dict:
+def _q_out(q: Query, accounts: dict) -> dict:
     try:
         bypass_data = json.loads(q.bypass_data or "[]")
     except (ValueError, TypeError):
         bypass_data = []
+    removed = []
+    active = []
+    for target in bypass_data:
+        account = accounts.get(target.get('account_id'))
+        if account and account.deleted_at is not None:
+            removed.append({**target, 'label': account.label})
+        else:
+            active.append(target)
+    bypass_data = active
     try:
         embed = json.loads(q.embed_json or "{}")
         if not isinstance(embed, dict):
@@ -221,7 +233,8 @@ def _q_out(q: Query) -> dict:
         embed = {}
     return {
         "id": q.id, "query_type": q.query_type,
-        "bypass_data": bypass_data,
+        "bypass_data": bypass_data, "removed_accounts": removed,
+        "can_start": len({target.get("account_id") for target in bypass_data}) >= (2 if q.query_type == "bypass" else 1),
         "guild_id": q.guild_id or "", "channel_id": q.channel_id,
         "channel_name": q.channel_name, "content": q.content,
         "embed": embed,
@@ -274,7 +287,7 @@ def _is_expired(ul: Optional[UserLicense]) -> bool:
 
 
 def _user_account_count(db: Session, uid: int) -> int:
-    return db.query(Account).filter_by(owner_id=uid).count()
+    return db.query(Account).filter(Account.owner_id == uid, Account.deleted_at.is_(None)).count()
 
 
 def _user_query_count(db: Session, uid: int) -> int:
@@ -880,26 +893,44 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
 
 
 @router.delete("/accounts/{aid}")
-def del_account(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+async def del_account(aid: int, request: Request = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not user.is_admin:
         _lock_license(db, user)
     acc = _get_account(db, aid, user)
-    # Bug #2 fix: filter hanya query yang masih aktif/milik user ini,
-    # bukan semua query dari semua user (termasuk soft-deleted / orphan)
     owned = _owned_ids(db, user)
-    used = []
-    for q in db.query(Query).all():
-        ids = _q_acc_ids(q)
-        if aid in ids and bool(ids & owned):
-            used.append(q.id)
-    if used:
-        raise HTTPException(400, "Akun masih dipakai di Query #" + ", #".join(map(str, used)) + ". Hapus query-nya dulu.")
-    from app.auto_reply import AutoReplySetting, AutoReplyClaim
-    db.query(AutoReplyClaim).filter_by(account_id=aid).delete(synchronize_session=False)
-    db.query(AutoReplySetting).filter_by(account_id=aid).delete(synchronize_session=False)
-    db.delete(acc)
+    affected = []
+    for query in db.query(Query).all():
+        if aid in _q_acc_ids(query):
+            if not _owns_query(query, owned):
+                raise HTTPException(409, "Referensi akun tidak konsisten. Akun belum dihapus; hubungi owner.")
+            affected.append(query)
+    # Keep the row as a credential-free ownership/history anchor. Never delete
+    # Query or Log rows, or alter stored targets/messages during account removal.
+    for query in affected:
+        query.status = 'stopped'
+    acc.deleted_at = utcnow()
+    acc.token_enc = ''
+    acc.token_valid = False
+    acc.proxy = ''
+    acc.keep_online = 0
+    acc.rpc_json = '{}'
+    from app.auto_reply import AutoReplySetting
+    setting = db.get(AutoReplySetting, aid)
+    if setting:
+        setting.enabled = False
     db.commit()
-    return {"ok": True}
+    # Cancel in-flight workers before replying; fresh workers cannot use this account.
+    if request is not None:
+        import asyncio
+        tasks = getattr(request.app.state, 'tasks', {})
+        stopped = [tasks.pop(query.id) for query in affected if query.id in tasks]
+        for task in stopped:
+            task.cancel()
+        if stopped:
+            await asyncio.gather(*stopped, return_exceptions=True)
+    from app.worker import stop_gateway
+    await stop_gateway(aid)
+    return {"ok": True, "preserved_queries": len(affected)}
 
 
 class AccountPatch(BaseModel):
@@ -924,6 +955,9 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
             if result["error"] == 401:
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token baru")
+        acc = db.query(Account).filter_by(id=aid, owner_id=user.id).populate_existing().with_for_update().first()
+        if not acc or acc.deleted_at is not None:
+            raise HTTPException(404, "Akun ga ketemu")
         acc.token_valid = True
         acc.token_checked_at = utcnow()
         acc.token_enc = _enc_token(token)
@@ -996,7 +1030,8 @@ async def fetch_channels(
 # ─────────────────────────── queries ───────────────────────────
 @router.get("/queries")
 def list_queries(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return [_q_out(q) for q in _visible_queries(db, user)]
+    accounts = {a.id:a for a in db.query(Account).filter_by(owner_id=user.id).all()}
+    return [_q_out(q, accounts) for q in _visible_queries(db, user)]
 
 
 @router.get("/queries/{query_type}/start-all")
@@ -1012,8 +1047,10 @@ async def start_queries_sequentially(query_type: Literal["auto", "bypass"], user
         _require_feature(db, user, "allow_bypass")
     else:
         _require_active_license(db, user)
+    active_ids = {aid for aid, in db.query(Account.id).filter(Account.owner_id == user.id, Account.deleted_at.is_(None)).all()}
     ids = [q.id for q in _visible_queries(db, user)
-           if q.query_type == query_type and q.status != "active"]
+           if q.query_type == query_type and q.status != "active"
+           and len(_q_acc_ids(q) & active_ids) >= (2 if query_type == 'bypass' else 1)]
     return start(user.id, query_type, ids)
 
 
@@ -1104,7 +1141,10 @@ def update_query(qid: int, data: QueryPatch, user: User = Depends(current_user),
         except (ValueError, KeyError, TypeError):
             need_reset_lastrun = True  # Error parsing, reset aja buat safety
         
-        q.bypass_data = json.dumps([_dump(t) for t in (data.bypass_data or [])])
+        old = json.loads(q.bypass_data or '[]')
+        archived_ids = {aid for aid, in db.query(Account.id).filter(Account.owner_id == user.id, Account.deleted_at.isnot(None)).all()}
+        retained = [target for target in old if target.get('account_id') in archived_ids]
+        q.bypass_data = json.dumps([_dump(t) for t in (data.bypass_data or [])] + retained)
     
     if "webhook_url" in d:
         _check_webhook(d["webhook_url"] or "")
@@ -1117,6 +1157,13 @@ def update_query(qid: int, data: QueryPatch, user: User = Depends(current_user),
         if f in d and d[f] is not None:
             setattr(q, f, d[f])
     
+    if q.status == 'active':
+        targets = json.loads(q.bypass_data or '[]')
+        active_ids = {aid for aid, in db.query(Account.id).filter(Account.owner_id == user.id, Account.deleted_at.is_(None)).all()}
+        usable = {int(target['account_id']) for target in targets if target.get('account_id') in active_ids}
+        if len(usable) < (2 if q.query_type == 'bypass' else 1):
+            raise HTTPException(400, "Akun query belum cukup. Edit query dan pilih akun pengganti; pesan tetap tersimpan.")
+
     # Reset last_run kalau ada perubahan signifikan
     # Supaya query bisa langsung posting, tidak nunggu cooldown lama
     if need_reset_lastrun:
@@ -1433,7 +1480,7 @@ def admin_analytics_overview(user: User = Depends(current_user), db: Session = D
             "keys_redeemed_30d": keys_redeemed_30d,
         },
         "operations": {
-            "accounts_total": db.query(Account).count(),
+            "accounts_total": db.query(Account).filter(Account.deleted_at.is_(None)).count(),
             "queries_total": db.query(Query).count(),
             "queries_active": db.query(Query).filter_by(status="active").count(),
             "posts_success_7d": success_7d,
@@ -1466,7 +1513,7 @@ def admin_monitoring_overview(user: User = Depends(current_user), db: Session = 
 
     total_users = db.query(User).filter(User.is_admin == False).count()
     suspended_users = db.query(User).filter(User.is_admin == False, User.is_suspended == True).count()
-    total_accounts = db.query(Account).count()
+    total_accounts = db.query(Account).filter(Account.deleted_at.is_(None)).count()
     active_queries = db.query(Query).filter(Query.status == "active").all()
     stopped_queries = db.query(Query).filter(Query.status != "active").count()
     total_queries = db.query(Query).count()
@@ -2311,7 +2358,7 @@ async def update_rpc(aid: int, inp: RpcIn, user: User = Depends(current_user), d
 
 @router.get("/accounts")
 def list_accounts(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    accs = db.query(Account).filter(Account.owner_id == user.id).order_by(Account.id.asc()).all()
+    accs = db.query(Account).filter(Account.owner_id == user.id, Account.deleted_at.is_(None)).order_by(Account.id.asc()).all()
     result = []
     for a in accs:
         result.append({

@@ -31,7 +31,7 @@ class AutoReplyInput(BaseModel):
 
 def _owned_account(db: Session, user: User, account_id: int) -> Account:
     account = db.get(Account, account_id)
-    if not account or account.owner_id != user.id:
+    if not account or account.owner_id != user.id or account.deleted_at is not None:
         raise HTTPException(404, "Akun tidak ditemukan.")
     return account
 
@@ -95,7 +95,7 @@ def claim_reply(account_id: int, sender_id: str, message_id: str):
         now = utcnow()
         setting = db.get(AutoReplySetting, account_id)
         account = db.get(Account, account_id)
-        if not setting or not setting.enabled or not setting.message or not account:
+        if not setting or not setting.enabled or not setting.message or not account or account.deleted_at is not None:
             return None
         owner = db.get(User, account.owner_id)
         if not owner or owner.is_suspended:
@@ -196,7 +196,7 @@ async def auto_reply_manager():
                     settings = db.query(AutoReplySetting).filter_by(enabled=True).all()
                     for setting in settings:
                         account = db.get(Account, setting.account_id)
-                        owner = db.get(User, account.owner_id) if account else None
+                        owner = db.get(User, account.owner_id) if account and account.deleted_at is None else None
                         if not owner or owner.is_suspended:
                             continue
                         try:

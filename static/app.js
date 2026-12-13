@@ -1886,14 +1886,15 @@ function renderBypassAccounts() {
 
 async function hapusAkun(id) {
   const acc = state.accounts.find(a => a.id === id);
-  if (!(await ask('Hapus akun ini?', `${acc ? acc.label : 'Akun'}. Query yang memakai akun ini bisa gagal jalan.`, 'Hapus'))) return;
+  if (!(await ask('Hapus akun ini?', `${acc ? acc.label : 'Akun'}. Query dan log tetap tersimpan. Query terkait dihentikan sementara. Pesan akun yang dihapus tetap dapat dibaca lewat Edit.`, 'Hapus'))) return;
   try {
     tokenRetryAt.delete(id);
     await api(`/accounts/${id}`, { method: 'DELETE' });
     await loadAccounts();
     renderAccountList();
+    await loadQueries();
     loadStats();
-    toast('Akun dihapus.');
+    toast('Akun dihapus. Query dan log tetap tersimpan.');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -2111,8 +2112,24 @@ function onPickChannel(mode) {
   }
 }
 
+function removedMessagesHtml(removed) {
+  if (!removed?.length) return '';
+  return `<details class="more removed-account-messages"><summary>Pesan dari akun yang dihapus</summary>
+    <p class="hint">Pesan tetap tersimpan. Pilih akun pengganti lewat Edit untuk melanjutkan.</p>
+    ${removed.map(target => `<div class="field"><span data-user-content>${esc(target.label || 'Akun')}</span><textarea class="textarea" rows="3" readonly aria-label="Pesan tersimpan" data-user-content>${esc(target.content || '')}</textarea></div>`).join('')}
+  </details>`;
+}
+
+function showRemovedMessages(mode, removed = []) {
+  const box = $(`${mode}-removed-messages`);
+  if (!box) return;
+  box.hidden = !removed.length;
+  box.innerHTML = removedMessagesHtml(removed);
+}
+
 /* ───────── post dialog ───────── */
 function resetPostForm() {
+  showRemovedMessages('post');
   state.editEmbed = {};
   const f = $('form-post'); if (f) f.reset();
   const pid = $('post-id'); if (pid) pid.value = '';
@@ -2238,6 +2255,7 @@ function selectAllBypass() {
 }
 
 function resetBypassForm() {
+  showRemovedMessages('bypass');
   $('bypass-account-search').value = '';
   filterBypassAccounts();
   const f = $('form-bypass'); if (f) f.reset();
@@ -2330,6 +2348,7 @@ async function editQ(id) {
   if (q.query_type === 'auto') {
     resetPostForm();
     state.editEmbed = q.embed || {};
+    showRemovedMessages('post', q.removed_accounts || []);
     const accId = q.bypass_data?.[0]?.account_id || '';
     const title = $('dlg-post-title'); if (title) title.textContent = 'Edit Post';
     const pid = $('post-id'); if (pid) pid.value = q.id;
@@ -2346,6 +2365,7 @@ async function editQ(id) {
     }
   } else {
     resetBypassForm();
+    showRemovedMessages('bypass', q.removed_accounts || []);
     const title = $('dlg-bypass-title'); if (title) title.textContent = 'Edit Bypass';
     const bid = $('bypass-id'); if (bid) bid.value = q.id;
     // Hitung total slowmode: delay_min (tersimpan = totalSM langsung sejak bug fix)
@@ -2404,6 +2424,7 @@ const msgBlock = text => {
 function cardHtml(q, n) {
   const bypass = q.query_type === 'bypass';
   const on = q.status === 'active';
+  const needsAccount = q.can_start === false;
   const accs = Array.isArray(q.bypass_data) ? q.bypass_data : [];
   const cnt = accs.length;
   const per = bypass && cnt ? ` · ${Math.ceil(q.delay_min / cnt)}m/akun` : '';
@@ -2421,7 +2442,7 @@ function cardHtml(q, n) {
   if (bypass) accChip = `${icon('users')}<span>${cnt} akun</span>`;
   else {
     const a = state.accounts.find(x => x.id === accs[0]?.account_id);
-    accChip = `${icon('users')}<span data-user-content>${esc(a ? a.label : 'Akun ?')}</span>`;
+    accChip = `${icon('users')}<span>${a ? `<span data-user-content>${esc(a.label)}</span>` : 'Pilih akun pengganti'}</span>`;
   }
   return `<article class="qcard${on ? ' is-on' : ''}">
     <div class="qhead">
@@ -2429,6 +2450,8 @@ function cardHtml(q, n) {
       <span class="pill ${on ? 'pill-on' : 'pill-off'}">${on ? 'Berjalan' : 'Berhenti'}</span>
     </div>
     ${body}
+    ${removedMessagesHtml(q.removed_accounts)}
+    ${needsAccount ? '<p class="hint">Akun belum cukup. Pilih akun pengganti lewat Edit.</p>' : ''}
     <div class="meta">
       <span class="chip ${bypass ? 'chip-bypass' : 'chip-auto'}">${bypass ? 'Bypass' : 'Auto'} #${n}</span>
       <span class="chip">${icon('clock')}<span>${q.delay_min}m${per}</span></span>
@@ -2436,7 +2459,7 @@ function cardHtml(q, n) {
     </div>
     <p class="cd js-count" data-active="${on ? 1 : 0}" data-next="${on ? nextOf(q) : ''}" data-last="${esc(q.last_run || '')}"></p>
     <div class="qfoot">
-      <button type="button" class="btn ${on ? 'btn-stop' : 'btn-start'}" data-act="toggle" data-id="${q.id}" data-status="${esc(q.status)}">${icon(on ? 'stop' : 'play')}<span>${on ? 'Stop' : 'Start'}</span></button>
+      <button type="button" class="btn ${on ? 'btn-stop' : 'btn-start'}" data-act="toggle" data-id="${q.id}" data-status="${esc(q.status)}" ${!on && needsAccount ? 'disabled title="Pilih akun pengganti lewat Edit"' : ''}>${icon(on ? 'stop' : 'play')}<span>${on ? 'Stop' : 'Start'}</span></button>
       <button type="button" class="btn" data-act="edit" data-id="${q.id}">${icon('edit')}<span>Edit</span></button>
       <button type="button" class="btn" data-act="clone" data-id="${q.id}">${icon('copy')}<span>Clone</span></button>
       <button type="button" class="btn btn-danger" data-act="delete" data-id="${q.id}" ${q.status==='active'?'disabled title="Stop query dulu sebelum menghapus"':''} >${icon('trash')}<span>Hapus</span></button>
@@ -2474,8 +2497,10 @@ function renderQueries(list) {
   const num = {};
   auto.forEach((q, i)   => { num[q.id] = i + 1; });
   bypass.forEach((q, i) => { num[q.id] = i + 1; });
-  state.isAutoAll   = auto.length   > 0 && auto.every(q   => q.status === 'active');
-  state.isBypassAll = bypass.length > 0 && bypass.every(q => q.status === 'active');
+  const eligibleAuto = auto.filter(q => q.can_start !== false);
+  const eligibleBypass = bypass.filter(q => q.can_start !== false);
+  state.isAutoAll = eligibleAuto.length > 0 && eligibleAuto.every(q => q.status === 'active');
+  state.isBypassAll = eligibleBypass.length > 0 && eligibleBypass.every(q => q.status === 'active');
   setText('count-auto',   countLabel(auto));
   setText('count-bypass', countLabel(bypass));
   toggleBtn('btn-toggle-auto',   state.isAutoAll);
@@ -2572,7 +2597,10 @@ async function toggleAll(type) {
     let targets = list.filter(q => q.query_type === type);
     if (!targets.length) return toast('Belum ada query di daftar ini.', true);
     await refreshBulkStart(type);
-    const wasOn = bulkStartJobs[type].active || (targets.length > 0 && targets.every(q => q.status === 'active'));
+    const eligible = targets.filter(q => q.can_start !== false);
+    const wasOn = bulkStartJobs[type].active || (eligible.length > 0 && eligible.every(q => q.status === 'active'));
+    if (!wasOn) targets = eligible;
+    if (!targets.length) return toast('Akun belum cukup. Pilih akun pengganti lewat Edit.', true);
     const next  = wasOn ? 'stopped' : 'active';
     const label = type === 'auto' ? 'Auto Post' : 'Bypass';
     if (!(await ask(

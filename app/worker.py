@@ -252,6 +252,8 @@ def _load_cfg(q_id: int):
             targets = json.loads(q.bypass_data or "[]")
         except ValueError:
             targets = []
+        active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
+        targets = [target for target in targets if target.get('account_id') in active_ids]
         try:
             embed = json.loads(q.embed_json or "{}")
         except ValueError:
@@ -278,7 +280,7 @@ def _load_acc(acc_id):
     db = SessionLocal()
     try:
         a = db.get(Account, acc_id)
-        if not a:
+        if not a or a.deleted_at is not None:
             return None
         return {"label": a.label, "token": _dec_token(a.token_enc), "proxy": effective_account_proxy(db, a), "user": a.discord_username}
     finally:
@@ -308,6 +310,10 @@ def _posting_allowed(q_id: int) -> bool:
             return False
         try:
             targets = json.loads(query.bypass_data or "[]")
+            active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
+            targets = [target for target in targets if target.get('account_id') in active_ids]
+            if len(targets) < (2 if query.query_type == 'bypass' else 1):
+                return False
             account = db.get(Account, int(targets[0]["account_id"]))
         except (IndexError, KeyError, ValueError, TypeError):
             return False
@@ -405,7 +411,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
         log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
-        res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False))
+        res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
         log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
@@ -415,8 +421,10 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             if wait <= RETRY_SLEEP_MAX:
                 _log(qid, "INFO", f"[{acc['label']}] Kena slowmode di #{chan}, nunggu {wait:.0f}s lalu kirim ulang.")
                 await asyncio.sleep(wait)
-                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False))
+                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
 
+    if res.get('error') == 'CANCELLED':
+        return False
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
@@ -658,7 +666,7 @@ def _load_acc_presence(acc_id: int):
     db = SessionLocal()
     try:
         a = db.get(Account, acc_id)
-        if not a:
+        if not a or a.deleted_at is not None:
             return None
         owner = db.get(User, a.owner_id)
         license_row = db.query(UserLicense).filter_by(user_id=a.owner_id).first()
@@ -782,7 +790,7 @@ async def restart_gateway(acc_id: int):
 async def start_all_gateways():
     db = SessionLocal()
     try:
-        accs = db.query(Account).filter(Account.keep_online == 1).all()
+        accs = db.query(Account).filter(Account.keep_online == 1, Account.deleted_at.is_(None)).all()
         for a in accs:
             await start_gateway(a.id)
     finally:
