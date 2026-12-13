@@ -9,23 +9,13 @@ from datetime import datetime, timedelta
 import aiohttp
 from sqlalchemy import or_
 
-from cryptography.fernet import Fernet
-
 from app.discord_client import Discord
 from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy
-from config import TOKEN_ENC_KEY
-
-_fernet = Fernet(TOKEN_ENC_KEY)
-
 
 def _dec_token(enc: str) -> str:
-    """Dekripsi token dari DB. Fallback ke plaintext untuk data lama (migrasi transparan)."""
-    try:
-        return _fernet.decrypt(enc.encode()).decode()
-    except Exception:
-        import logging as _lg
-        _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai di worker - re-save token akun!")
-        return enc
+    from app.token_storage import decrypt_token
+    return decrypt_token(enc)
+
 
 log = logging.getLogger("autopost.worker")
 

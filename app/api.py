@@ -33,13 +33,12 @@ def _enc_token(raw: str) -> str:
 
 
 def _dec_token(enc: str) -> str:
-    """Dekripsi Discord token dari DB. Kalau gagal (data lama plaintext), kembalikan as-is."""
+    from app.token_storage import decrypt_token
     try:
-        return _fernet.decrypt(enc.encode()).decode()
-    except Exception:
-        import logging as _lg
-        _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai - re-save token akun ini!")
-        return enc
+        return decrypt_token(enc)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 
 log = logging.getLogger("autopost.api")
 router = APIRouter()
@@ -2306,16 +2305,19 @@ class RpcIn(BaseModel):
 @router.patch("/accounts/{aid}/presence")
 async def update_presence(aid: int, inp: PresenceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
+    encrypted = acc.token_enc
+    async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
+        res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
+        if isinstance(res, dict) and "error" in res:
+            _discord_fail(res, "Gagal simpan status Discord")
+    acc = db.query(Account).filter(Account.id == aid).populate_existing().with_for_update().first()
+    if acc is None or acc.deleted_at is not None or acc.token_enc != encrypted:
+        raise HTTPException(409, "Akun berubah saat permintaan diproses. Muat ulang.")
     acc.discord_status = inp.discord_status
     acc.discord_custom_text = inp.discord_custom_text
     acc.discord_custom_emoji = inp.discord_custom_emoji
     acc.keep_online = inp.keep_online
     db.commit()
-    # Kirim status + custom status via REST API supaya persisten (bukan gateway yang mati beberapa detik)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
-        if isinstance(res, dict) and "error" in res:
-            _discord_fail(res, "Gagal simpan status Discord")
     from app.worker import restart_gateway, stop_gateway
     if inp.keep_online:
         await restart_gateway(aid)
@@ -2394,13 +2396,13 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
     code = result.get("error")
     valid = None
     changes = {}
-    if code in (401, 403):
+    if code == 401:
         valid = False
     elif "error" not in result and result.get("id"):
         valid = True
         changes.update(discord_username=result.get("username") or acc.discord_username,
                        dc_id=str(result["id"]), dc_avatar=result.get("avatar") or "")
-    if valid is not None:
+    if valid is not None or code == 403:
         changes.update(token_valid=valid, token_checked_at=checked_at)
         # Discard a late check if the token changed or a newer check already finished.
         db.query(Account).filter(
