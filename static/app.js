@@ -1161,6 +1161,11 @@ function openDialog(id, opener) {
   d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   state.openers[id] = opener || document.activeElement;
   d.hidden = false;
+  if (id === 'dlg-post') {
+    $('post-account-picker').open = false;
+    $('post-account-search').value = '';
+    refreshPostAccountPicker();
+  }
   document.body.classList.add('lock');
   (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus();
 }
@@ -1615,6 +1620,7 @@ function setSelect(sel, items, placeholder) {
   sel.innerHTML = '';
   sel.append(new Option(placeholder, ''));
   items.forEach(([v, t]) => sel.append(new Option(t, v)));
+  if (sel.id === 'post-acc') queueMicrotask(refreshPostAccountPicker);
 }
 
 function syncAccountPicker(select, accounts) {
@@ -1633,6 +1639,99 @@ function syncAccountPicker(select, accounts) {
   } else if (items.some(([id]) => id === current)) {
     select.value = current;
   }
+}
+
+function filterAccountCards() {
+  const query = ($('account-search')?.value || '').trim().toLocaleLowerCase();
+  const cards = [...document.querySelectorAll('#acc-list .acc-card')];
+  let visible = 0;
+  for (const card of cards) {
+    card.hidden = !card.dataset.accountSearch.includes(query);
+    if (!card.hidden) visible++;
+  }
+  if ($('account-search-count')) $('account-search-count').textContent = `${visible} / ${state.accounts.length}`;
+  if ($('account-search-empty')) $('account-search-empty').hidden = !cards.length || visible > 0;
+}
+
+function filterBypassAccounts() {
+  const query = ($('bypass-account-search')?.value || '').trim().toLocaleLowerCase();
+  const rows = [...document.querySelectorAll('#bypass-accounts .pick')];
+  let visible = 0;
+  for (const row of rows) {
+    row.hidden = !row.dataset.accountSearch.includes(query);
+    if (!row.hidden) visible++;
+  }
+  if ($('bypass-account-empty')) $('bypass-account-empty').hidden = !rows.length || visible > 0;
+}
+
+function refreshPostAccountPicker() {
+  const select = $('post-acc'), list = $('post-account-options');
+  if (!select || !list) return;
+  const choice = $('post-account-choice');
+  const current = select.selectedOptions[0];
+  choice.toggleAttribute('data-user-content', Boolean(select.value));
+  choice.textContent = current?.text || 'Pilih akun';
+  const query = $('post-account-search').value.trim().toLocaleLowerCase();
+  list.replaceChildren();
+  for (const option of select.options) {
+    if (option.disabled || !option.text.toLocaleLowerCase().includes(query)) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'account-picker-option';
+    button.tabIndex = -1;
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', String(option.value === select.value));
+    button.toggleAttribute('data-user-content', Boolean(option.value));
+    button.dataset.value = option.value;
+    button.textContent = option.text;
+    list.append(button);
+  }
+  $('post-account-empty').hidden = list.childElementCount > 0;
+}
+
+function setupAccountSearch() {
+  $('account-search')?.addEventListener('input', filterAccountCards);
+  $('bypass-account-search')?.addEventListener('input', filterBypassAccounts);
+  const picker = $('post-account-picker'), search = $('post-account-search');
+  if (!picker || !search) return;
+  search.addEventListener('input', refreshPostAccountPicker);
+  $('post-acc').addEventListener('change', refreshPostAccountPicker);
+  picker.addEventListener('toggle', () => {
+    if (picker.open) {
+      search.value = '';
+      refreshPostAccountPicker();
+      search.focus();
+    }
+  });
+  $('post-account-options').addEventListener('click', event => {
+    const option = event.target.closest('.account-picker-option');
+    if (!option) return;
+    const select = $('post-acc');
+    select.value = option.dataset.value;
+    picker.open = false;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+    $('post-account-trigger').focus();
+  });
+  picker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && picker.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      picker.open = false;
+      $('post-account-trigger').focus();
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const buttons = [...picker.querySelectorAll('.account-picker-option')];
+      if (!picker.open || !buttons.length) return;
+      if (event.target === search && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      const index = buttons.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next].focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (picker.open && !picker.contains(event.target)) picker.open = false;
+  });
 }
 
 async function loadAccounts() {
@@ -1709,6 +1808,7 @@ function renderAccountList(force = false) {
   if (!state.accounts.length) {
     box.innerHTML = emptyBlock('Belum ada akun', 'Tambahkan akun pertama supaya bisa dipilih saat membuat jadwal.', 'add-account', 'Tambah Akun', emptyBrandLogo);
     state.sig['accounts'] = '';
+    filterAccountCards();
     return;
   }
   if (!force && !changed('accounts', state.accounts)) return;
@@ -1735,7 +1835,7 @@ function renderAccountList(force = false) {
     if (!tokenBadge) tokenBadge = '<span class="badge">Belum terverifikasi</span>';
     
     return `
-    <div class="acc-card" style="position:relative">
+    <div class="acc-card" data-account-search="${esc(`${a.label} ${a.discord_username || a.dc_user || ''}`.toLocaleLowerCase())}" style="position:relative">
       <button type="button" class="btn btn-icon btn-sm" style="position:absolute;top:8px;right:8px;border:1px solid rgba(255,255,255,0.15);border-radius:6px;z-index:10" data-act="edit-label" data-id="${a.id}" data-label="${esc(a.label)}" aria-label="Edit nama ${esc(a.label)}">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
       </button>
@@ -1759,10 +1859,11 @@ function renderAccountList(force = false) {
         <button type="button" class="btn btn-sm" data-act="open-status" data-id="${a.id}">Atur status</button>
         <button type="button" class="btn btn-sm" data-act="open-webhook" data-id="${a.id}" data-label="${esc(a.label)}">Webhook</button>
         <button type="button" class="btn btn-sm" data-act="edit-token" data-id="${a.id}" data-label="${esc(a.label)}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M12 11l8-8m-3 0l2 2m-4 1l2 2"/></svg> Perbarui token</button>
-        <button type="button" class="btn btn-icon btn-sm" style="border:1px solid rgba(255,255,255,0.15);border-radius:6px;" data-act="del-acc" data-id="${a.id}" aria-label="Hapus akun ${esc(a.label)}">${icon('trash')}</button>
+        <button type="button" class="btn btn-icon btn-sm" style="border:1px solid rgba(255,255,255,0.15);border-radius:6px;" data-act="del-acc" data-id="${a.id}" aria-label="Hapus akun ${esc(a.label)}">${icon('trash')}<span class="account-delete-label">Hapus</span></button>
       </div>
     </div>`;
   }).join('');
+  filterAccountCards();
 }
 
 function renderBypassAccounts() {
@@ -1773,13 +1874,14 @@ function renderBypassAccounts() {
     return;
   }
   box.innerHTML = state.accounts.map(a => `
-    <div class="pick">
+    <div class="pick" data-account-search="${esc(`${a.label} ${a.dc_user || ''}`.toLocaleLowerCase())}">
       <label class="check">
         <input type="checkbox" class="bypass-check" value="${a.id}">
         <span>${esc(a.label)} <span class="muted">@${esc(a.dc_user || '?')}</span></span>
       </label>
       <textarea class="textarea bypass-text" rows="2" hidden aria-label="Pesan untuk ${esc(a.label)}" placeholder="Pesan untuk akun ini"></textarea>
     </div>`).join('');
+  filterBypassAccounts();
 }
 
 async function hapusAkun(id) {
@@ -2136,6 +2238,8 @@ function selectAllBypass() {
 }
 
 function resetBypassForm() {
+  $('bypass-account-search').value = '';
+  filterBypassAccounts();
   const f = $('form-bypass'); if (f) f.reset();
   const bid = $('bypass-id'); if (bid) bid.value = '';
   const title = $('dlg-bypass-title'); if (title) title.textContent = 'Buat Bypass';
@@ -2699,6 +2803,7 @@ $('form-post')?.addEventListener('submit', submitPost);
 $('form-bypass')?.addEventListener('submit', submitBypass);
 $('form-acc-dlg')?.addEventListener('submit', submitAccount);
 setupTokenCheck();
+setupAccountSearch();
 $('form-edit-token')?.addEventListener('submit', submitEditToken);
 $('form-edit-label')?.addEventListener('submit', submitEditLabel);
 $('post-acc')?.addEventListener('change', e => loadGuilds(e.target.value, 'post'));

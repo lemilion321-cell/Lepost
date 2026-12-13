@@ -1782,3 +1782,31 @@ body.sidebar-lock { overflow: hidden; }
 @media(max-width:480px){html[lang="en"] [data-view="accounts"] .page-head{flex-wrap:wrap;gap:12px}}
 
 #view-login .join-discord .discord-join-icon{width:20px;height:20px;flex-shrink:0;fill:currentColor;stroke:none}
+
+/* Compact account lists and searchable posting account picker. */
+.account-search-bar { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.account-search-bar .input { flex:1; min-width:0; }
+.account-search-bar .hint { flex-shrink:0; margin:0; }
+#acc-list.account-scroll { max-height: min(68vh, 760px); overflow-y:auto; overscroll-behavior-y:contain; padding:2px 6px 2px 2px; scrollbar-gutter:stable; }
+#acc-list > [hidden], #bypass-accounts > [hidden] { display:none !important; }
+#bypass-account-search { margin:6px 0 10px; }
+#bypass-accounts { max-height:min(36vh, 300px); overscroll-behavior-y:contain; }
+.account-picker { min-width:0; border:1px solid var(--border, #34353e); border-radius:12px; background:var(--card, #18191f); }
+.account-picker > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; cursor:pointer; list-style:none; min-height:48px; }
+.account-picker > summary::-webkit-details-marker { display:none; }
+#post-account-choice { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.account-picker > summary > [aria-hidden] { flex-shrink:0; transition:transform .15s ease; }
+.account-picker[open] > summary > [aria-hidden] { transform:rotate(180deg); }
+.account-picker-panel { border-top:1px solid var(--border, #34353e); padding:10px; }
+.account-picker-options { display:grid; gap:4px; max-height:min(30vh, 240px); overflow-y:auto; overscroll-behavior-y:contain; margin-top:8px; }
+.account-picker-option { display:block; width:100%; padding:12px; min-height:44px; border:1px solid transparent; border-radius:8px; background:transparent; color:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; font:inherit; }
+.account-picker-option:hover, .account-picker-option:focus-visible { background:rgba(204,134,80,.12); }
+.account-picker-option[aria-selected="true"] { border-color:#c68451; background:rgba(204,134,80,.16); font-weight:700; }
+@media (prefers-reduced-motion:reduce) { .account-picker > summary > [aria-hidden] { transition:none; } }
+
+.account-delete-label { display:none; }
+@media (max-width:600px) {
+  #acc-list .acc-card-actions { grid-template-columns:repeat(2, minmax(0, 1fr)) !important; }
+  #acc-list .acc-card-actions .btn { min-width:0; }
+  #acc-list .account-delete-label { display:inline; }
+}

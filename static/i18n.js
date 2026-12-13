@@ -479,6 +479,13 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Cari akun':'Search accounts',
+    'Cari nama atau username akun':'Search account name or username',
+    'Tidak ada akun yang cocok.':'No matching accounts.',
+    'Daftar akun':'Account list',
+    'Cari akun Bypass':'Search Bypass accounts',
+    'Daftar akun Bypass':'Bypass account list',
+
     'Menunggu post pertama':'Waiting for the first post',
     'Antrean aktivasi Auto Post dimulai.':'Auto Post activation queue started.',
     'Antrean aktivasi Bypass dimulai.':'Bypass activation queue started.',
