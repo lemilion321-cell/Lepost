@@ -1969,22 +1969,7 @@ function setupTokenCheck() {
     if (!token || token.length < 20) { status.textContent = ''; return; }
     status.style.color = 'var(--muted)';
     status.textContent = 'Mengecek token...';
-    _tokenCheckTimer = setTimeout(async () => {
-      try {
-        const proxy = $('acc-proxy')?.value.trim() || '';
-        const res = await api('/accounts/check-token', { method: 'POST', body: JSON.stringify({ token, proxy }) });
-        if (res.valid) {
-          status.style.color = 'var(--go)';
-          status.textContent = `✓ Valid — @${res.username}`;
-        } else {
-          status.style.color = 'var(--stop)';
-          status.textContent = `✗ ${res.message}`;
-        }
-      } catch (e) {
-        status.style.color = 'var(--stop)';
-        status.textContent = `✗ ${e.message}`;
-      }
-    }, 800);
+    _tokenCheckTimer = // AUTO-CHECK 800ms DIHAPUS OLEH PATCHER;
   });
 }
 
