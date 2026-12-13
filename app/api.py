@@ -827,18 +827,9 @@ class TokenCheckIn(BaseModel):
 
 @router.post("/accounts/check-token")
 async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    token, proxy = data.token.strip(), data.proxy.strip()
-    if proxy:
-        _require_feature(db, user, "allow_proxy")
-    if not token:
-        raise HTTPException(400, "Token kosong")
-    async with Discord(token, proxy) as dc:
-        result = await dc.me()
-    if "error" in result:
-        if result["error"] == 401:
-            return {"valid": False, "message": "Token tidak valid / sudah mati"}
-        return {"valid": False, "message": result.get("message", "Gagal konek Discord")}
-    return {"valid": True, "username": result.get("username", ""), "id": result.get("id", "")}
+    # Retire the pre-save check for cached clients too. Saving an account performs
+    # the explicit identity validation; this endpoint must never contact Discord.
+    raise HTTPException(410, "Pemeriksaan token otomatis dinonaktifkan. Tekan Simpan untuk memeriksa dan menambahkan akun.")
 
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):

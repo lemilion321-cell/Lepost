@@ -479,6 +479,7 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Pemeriksaan token otomatis dinonaktifkan. Tekan Simpan untuk memeriksa dan menambahkan akun.':'Automatic token checking is disabled. Press Save to check and add the account.',
     'Token akan diperiksa saat akun disimpan.':'The token will be checked when you save the account.',
     'Token valid. Akun ditambahkan.':'Token valid. Account added.',
 
