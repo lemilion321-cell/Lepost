@@ -479,10 +479,6 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
-    'Discord menolak autentikasi pengaturan status (401). Perubahan belum disimpan. Periksa akun melalui aplikasi Discord.':'Discord rejected authentication for the status update (401). Changes were not saved. Check your account in the Discord app.',
-    'Respons Discord belum dapat dikonfirmasi. Perubahan status belum disimpan.':'The Discord response could not be confirmed. Status changes were not saved.',
-    'Token akun berubah selama permintaan. Pengaturan lokal belum disimpan; periksa status akun terbaru.':'The account token changed during the request. Local settings were not saved; check the latest account status.',
-
     'Akun sudah dihapus. Pilih akun pengganti lewat Edit.':'The account was removed. Choose a replacement account under Edit.',
     'Akun query belum cukup. Edit query dan pilih akun pengganti; pesan tetap tersimpan.':'Not enough accounts. Edit the query and choose a replacement; messages are preserved.',
     'Referensi akun tidak konsisten. Akun belum dihapus; hubungi owner.':'The account references are inconsistent. The account was not removed; contact the owner.',
