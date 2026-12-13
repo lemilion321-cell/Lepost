@@ -1958,18 +1958,13 @@ function openAccounts(opener) {
   navigate('accounts');
 }
 
-let _tokenCheckTimer = null;
 function setupTokenCheck() {
-  const inp = $('acc-token');
+  const input = $('acc-token');
   const status = $('acc-token-status');
-  if (!inp || !status) return;
-  inp.addEventListener('input', () => {
-    clearTimeout(_tokenCheckTimer);
-    const token = inp.value.trim();
-    if (!token || token.length < 20) { status.textContent = ''; return; }
+  if (!input || !status) return;
+  input.addEventListener('input', () => {
     status.style.color = 'var(--muted)';
-    status.textContent = 'Mengecek token...';
-    _tokenCheckTimer = // AUTO-CHECK 800ms DIHAPUS OLEH PATCHER;
+    status.textContent = input.value.trim() ? 'Token akan diperiksa saat akun disimpan.' : '';
   });
 }
 
