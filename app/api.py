@@ -2306,16 +2306,27 @@ class RpcIn(BaseModel):
 @router.patch("/accounts/{aid}/presence")
 async def update_presence(aid: int, inp: PresenceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
+    checked_token = acc.token_enc
+    # Do not persist a new status before Discord accepts the explicit request.
+    async with Discord(_dec_token(checked_token), effective_account_proxy(db, acc)) as dc:
+        res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
+    if not isinstance(res, dict):
+        raise HTTPException(400, "Respons Discord belum dapat dikonfirmasi. Perubahan status belum disimpan.")
+    if "error" in res:
+        if res.get('error') == 401:
+            raise HTTPException(400, "Discord menolak autentikasi pengaturan status (401). Perubahan belum disimpan. Periksa akun melalui aplikasi Discord.")
+        _discord_fail(res, "Gagal simpan status Discord")
+    # An account may be removed or have its token replaced while awaiting Discord.
+    acc = db.query(Account).filter_by(id=aid, owner_id=user.id).populate_existing().with_for_update().first()
+    if not acc or acc.deleted_at is not None:
+        raise HTTPException(404, "Akun ga ketemu")
+    if acc.token_enc != checked_token:
+        raise HTTPException(409, "Token akun berubah selama permintaan. Pengaturan lokal belum disimpan; periksa status akun terbaru.")
     acc.discord_status = inp.discord_status
     acc.discord_custom_text = inp.discord_custom_text
     acc.discord_custom_emoji = inp.discord_custom_emoji
     acc.keep_online = inp.keep_online
     db.commit()
-    # Kirim status + custom status via REST API supaya persisten (bukan gateway yang mati beberapa detik)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
-        if isinstance(res, dict) and "error" in res:
-            _discord_fail(res, "Gagal simpan status Discord")
     from app.worker import restart_gateway, stop_gateway
     if inp.keep_online:
         await restart_gateway(aid)
