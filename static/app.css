@@ -1810,3 +1810,5 @@ body.sidebar-lock { overflow: hidden; }
   #acc-list .acc-card-actions .btn { min-width:0; }
   #acc-list .account-delete-label { display:inline; }
 }
+
+#confirm-msg { white-space:pre-line; overflow-wrap:anywhere; }

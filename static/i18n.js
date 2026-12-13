@@ -479,6 +479,10 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Hapus akun & query terkait?':'Delete account and related queries?',
+    'Hapus akun & query':'Delete account & queries',
+    'Akun dan query terkait dihapus.':'Account and related queries deleted.',
+
     'Cari akun':'Search accounts',
     'Cari nama atau username akun':'Search account name or username',
     'Tidak ada akun yang cocok.':'No matching accounts.',
