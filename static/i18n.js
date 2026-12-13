@@ -479,6 +479,7 @@
   "Query tidak ditemukan, muat ulang daftar.": "Query not found. Reload the list."
 };
   Object.assign(messages, {
+    'Token akan diperiksa saat akun disimpan.':'The token will be checked when you save the account.',
     'Akun sudah dihapus. Pilih akun pengganti lewat Edit.':'The account was removed. Choose a replacement account under Edit.',
     'Akun query belum cukup. Edit query dan pilih akun pengganti; pesan tetap tersimpan.':'Not enough accounts. Edit the query and choose a replacement; messages are preserved.',
     'Referensi akun tidak konsisten. Akun belum dihapus; hubungi owner.':'The account references are inconsistent. The account was not removed; contact the owner.',
