@@ -854,9 +854,6 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
 
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    # TOKEN_SETTLE: beri jeda singkat sebelum request ke Discord
-    import asyncio as _asyncio
-    await _asyncio.sleep(0.5)
     token, proxy = data.token.strip(), data.proxy.strip()
     if proxy:
         _require_feature(db, user, "allow_proxy")
@@ -957,17 +954,9 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
             if result["error"] == 401:
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token baru")
-        acc = db.query(Account).filter_by(id=aid, owner_id=user.id).populate_existing().with_for_update().first()
-        if not acc or acc.deleted_at is not None:
-            raise HTTPException(404, "Akun ga ketemu")
         acc.token_valid = True
         acc.token_checked_at = utcnow()
         acc.token_enc = _enc_token(token)
-        # Replacing a credential must not resume a persistent connection.
-        acc.keep_online = 0
-        acc.discord_status = "online"
-        acc.discord_custom_text = ""
-        acc.discord_custom_emoji = ""
         acc.discord_username = result.get("username", acc.discord_username)
         acc.dc_id = str(result.get("id", getattr(acc, "dc_id", "") or ""))
         acc.dc_avatar = result.get("avatar", "") or getattr(acc, "dc_avatar", "") or ""
@@ -985,9 +974,6 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
     if data.label is not None:
         acc.label = data.label.strip() or acc.label
     db.commit()
-    if data.token is not None:
-        from app.worker import stop_gateway
-        await stop_gateway(aid)
     return {"id": acc.id, "label": acc.label, "dc_user": acc.discord_username, "proxy": bool(acc.proxy)}
 
 
