@@ -75,9 +75,13 @@ class Discord:
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
         denied = _denial_status(self.token)
         if denied is not None:
+            if getattr(self, "_add_account_diagnostic_id", None) and method == "GET" and path == "/users/@me":
+                log.info("ADD_ACCOUNT id=%s stage=discord_validation source=local_denial_cache status=%s", self._add_account_diagnostic_id, denied)
             return {"error": denied, "message": "Autentikasi atau akses ditolak."}
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                if getattr(self, "_add_account_diagnostic_id", None) and method == "GET" and path == "/users/@me":
+                    log.info("ADD_ACCOUNT id=%s stage=discord_validation source=upstream status=%s", self._add_account_diagnostic_id, r.status)
                 if r.status in (401, 403):
                     _deny(self.token, r.status)
                     log.warning("Discord authentication/access rejected: status %s", r.status)
@@ -109,6 +113,8 @@ class Discord:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # network / proxy / timeout / json
+            if getattr(self, "_add_account_diagnostic_id", None) and method == "GET" and path == "/users/@me":
+                log.info("ADD_ACCOUNT id=%s stage=discord_validation source=client_exception exception_type=%s", self._add_account_diagnostic_id, type(e).__name__)
             log.warning("Discord network request failed")
             return {"error": "NETWORK", "message": "Koneksi gagal; detail sensitif disembunyikan."}
 
