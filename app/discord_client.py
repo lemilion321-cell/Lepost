@@ -57,6 +57,8 @@ class Discord:
         self.session: Optional[aiohttp.ClientSession] = None
 
     async def __aenter__(self):
+        # TOKEN_SETTLE: beri jeda singkat supaya tidak request di milidetik yang sama dengan simpan token
+        await asyncio.sleep(0.5)
         connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
         self.session = aiohttp.ClientSession(
             connector=connector,
@@ -81,6 +83,15 @@ class Discord:
                     log.warning("Discord authentication/access rejected: status %s", r.status)
                     return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
+                try:
+                    log.warning(
+                        "AUTH_DEBUG %s %s status=%s rl_remaining=%s rl_reset=%s",
+                        method, path, r.status,
+                        r.headers.get("X-RateLimit-Remaining"),
+                        r.headers.get("X-RateLimit-Reset"),
+                    )
+                except Exception:
+                    pass
 
                 if r.status == 429:
                     wait = 5.0

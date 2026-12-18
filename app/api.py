@@ -854,6 +854,9 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
 
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # TOKEN_SETTLE: beri jeda singkat sebelum request ke Discord
+    import asyncio as _asyncio
+    await _asyncio.sleep(0.5)
     token, proxy = data.token.strip(), data.proxy.strip()
     if proxy:
         _require_feature(db, user, "allow_proxy")
