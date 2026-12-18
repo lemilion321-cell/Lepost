@@ -1171,6 +1171,7 @@ function openDialog(id, opener) {
 }
 function closeDialog(id) {
   const d = $(id); if (!d || d.hidden) return;
+  if (id === 'dlg-add-acc') cancelTokenCheck();
   d.hidden = true;
   d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   if (!topOverlay()) document.body.classList.remove('lock');
@@ -1958,14 +1959,59 @@ function openAccounts(opener) {
   navigate('accounts');
 }
 
+let _tokenCheckTimer = null;
+let _tokenCheckGeneration = 0;
+function cancelTokenCheck() {
+  clearTimeout(_tokenCheckTimer);
+  _tokenCheckTimer = null;
+  _tokenCheckGeneration += 1;
+  const status = $('acc-token-status');
+  if (status) status.textContent = '';
+}
+
 function setupTokenCheck() {
   const input = $('acc-token');
   const status = $('acc-token-status');
   if (!input || !status) return;
-  input.addEventListener('input', () => {
+  const scheduleCheck = () => {
+    cancelTokenCheck();
+    const token = input.value.trim();
+    const proxy = $('acc-proxy')?.value.trim() || '';
+    if (token.length < 20 || $('dlg-add-acc')?.hidden) return;
+    const generation = _tokenCheckGeneration;
+    const isCurrent = () => generation === _tokenCheckGeneration &&
+      !$('dlg-add-acc')?.hidden && input.value.trim() === token &&
+      ($('acc-proxy')?.value.trim() || '') === proxy;
     status.style.color = 'var(--muted)';
-    status.textContent = input.value.trim() ? 'Token akan diperiksa saat akun disimpan.' : '';
-  });
+    status.textContent = 'Mengecek token...';
+    _tokenCheckTimer = setTimeout(async () => {
+      _tokenCheckTimer = null;
+      if (!isCurrent()) return;
+      try {
+        const result = await api('/accounts/check-token', {
+          method: 'POST', body: JSON.stringify({token, proxy}),
+        });
+        if (!isCurrent()) return;
+        if (result.valid === true) {
+          status.style.color = 'var(--go)';
+          status.textContent = `✓ Valid — @${result.username || ''}`;
+        } else if (result.valid === false) {
+          status.style.color = 'var(--stop)';
+          status.textContent = `✗ ${result.message || 'Token tidak valid'}`;
+        } else {
+          status.style.color = 'var(--muted)';
+          status.textContent = result.message || 'Validitas token belum terkonfirmasi.';
+        }
+      } catch (error) {
+        if (!isCurrent()) return;
+        status.style.color = 'var(--muted)';
+        status.textContent = `Pemeriksaan gagal: ${error.message}`;
+      }
+    }, 800);
+  };
+  input.addEventListener('input', scheduleCheck);
+  $('acc-proxy')?.addEventListener('input', scheduleCheck);
+  $('form-acc-dlg')?.addEventListener('reset', cancelTokenCheck);
 }
 
 async function submitAccount(e) {
@@ -1974,6 +2020,7 @@ async function submitAccount(e) {
   const token = $('acc-token')?.value.trim() || '';
   const proxy = $('acc-proxy')?.value.trim() || '';
   if (!label || !token) return toast('Nama akun dan token wajib diisi.', true);
+  cancelTokenCheck();
   const btn = e.submitter || e.target.querySelector('[type=submit]');
   setBusy(btn, true);
   try {
