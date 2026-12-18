@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import secrets
 import time
 from time import monotonic
 from typing import Optional
@@ -11,6 +12,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from config import DISCORD_API
+from app.token_diagnostics import trace_token
 
 log = logging.getLogger("autopost.discord")
 
@@ -68,6 +70,8 @@ class Discord:
         self.token = (token or "").strip()
         self.proxy = (proxy or "").strip()
         self.session: Optional[aiohttp.ClientSession] = None
+        self.trace_origin = 'unspecified'
+        self.trace_account_id = None
 
     async def __aenter__(self):
         # TOKEN_SETTLE: beri jeda singkat supaya tidak request di milidetik yang sama dengan simpan token
@@ -86,11 +90,20 @@ class Discord:
 
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
+        request_id = secrets.token_hex(6)
+        trace_args = dict(origin=self.trace_origin, account_id=self.trace_account_id,
+                          request_id=request_id, path=path)
+        track_response = path in {'/users/@me', '/users/@me/settings'}
         denied = _denial_status(self.token)
         if denied is not None:
+            trace_token(self.token, 'response', source='cache', status=denied, **trace_args)
             return {"error": denied, "message": "Autentikasi atau akses ditolak."}
+        if track_response:
+            trace_token(self.token, 'begin', **trace_args)
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                if track_response or r.status in (401, 403):
+                    trace_token(self.token, 'response', source='discord', status=r.status, **trace_args)
                 if r.status in (401, 403):
                     if r.status == 401:
                         _deny(self.token, r.status)
@@ -132,6 +145,8 @@ class Discord:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # network / proxy / timeout / json
+            if track_response:
+                trace_token(self.token, 'response', source='network', status='NETWORK', **trace_args)
             log.warning("Discord network request failed")
             return {"error": "NETWORK", "message": "Koneksi gagal; detail sensitif disembunyikan."}
 
@@ -268,6 +283,7 @@ class GatewayClient:
                 break
             except aiohttp.WSServerHandshakeError as e:
                 if e.status in (401, 403):
+                    trace_token(self.token, 'response', origin='gateway', source='discord', status=e.status)
                     if e.status == 401:
                         _deny(self.token, e.status)
                     break
@@ -299,6 +315,7 @@ class GatewayClient:
                     elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                         break
                 if ws.close_code == 4004:
+                    trace_token(self.token, 'gateway_closed', origin='gateway', source='discord', status=4004)
                     _deny(self.token, 401)
 
     async def _handle(self, ws, data):
@@ -314,6 +331,7 @@ class GatewayClient:
         elif op == 0:
             t = data.get("t")
             if t == "READY":
+                trace_token(self.token, 'gateway_ready', origin='gateway', source='discord')
                 self.session_id = d.get("session_id")
                 log.info("Gateway READY: %s", d.get("user", {}).get("username"))
                 await asyncio.sleep(1)
