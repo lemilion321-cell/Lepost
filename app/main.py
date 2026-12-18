@@ -13,7 +13,7 @@ from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.auth import hash_pw
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
 from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
-from config import BASE_DIR, ADMIN_PASSWORD, TOKEN_ENC_KEY
+from config import BASE_DIR, ADMIN_PASSWORD
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("autopost")
@@ -251,37 +251,28 @@ async def lifespan(app: FastAPI):
                     _a.dc_avatar = _r.get("avatar", "") or ""
                     _a.discord_username = _r.get("username", _a.discord_username)
             except Exception as _e:
-                log.warning("Backfill avatar acc %s: %s", _a.id, _e)
+                log.warning("Backfill avatar gagal untuk akun %s.", _a.id)
         _db.commit()
         _db.close()
         log.info("Backfill avatar selesai untuk %d akun", len(_accs))
     except Exception as _e:
-        log.warning("Backfill avatar error: %s", _e)
+        log.warning("Backfill avatar gagal.")
     
-    # Auto re-encrypt plaintext tokens
+    # Failed decryption is not proof of plaintext: never rewrite unknown data.
     try:
-        from cryptography.fernet import Fernet
-        _fernet = Fernet(TOKEN_ENC_KEY)
-        _db = SessionLocal()
-        _accs = _db.query(Account).all()
-        _plaintext_count = 0
-        for _a in _accs:
-            try:
-                # Coba decrypt, kalau gagal berarti plaintext
-                _fernet.decrypt(_a.token_enc.encode()).decode()
-            except Exception:
-                # Token plaintext, re-encrypt
-                _a.token_enc = _fernet.encrypt(_a.token_enc.encode()).decode()
-                _plaintext_count += 1
-        if _plaintext_count > 0:
-            _db.commit()
-            log.info("🔐 Auto re-encrypted %d plaintext tokens", _plaintext_count)
-        else:
-            log.info("✅ Semua token sudah encrypted")
-        _db.close()
-    except Exception as _e:
-        log.warning("Auto re-encrypt tokens error: %s", _e)
-    
+        from app.credentials import CredentialError, decrypt_credential
+        with SessionLocal() as _db:
+            _unreadable = 0
+            for _a in _db.query(Account).all():
+                try:
+                    decrypt_credential(_a.token_enc)
+                except CredentialError:
+                    _unreadable += 1
+            if _unreadable:
+                log.warning("%s kredensial tidak dapat dibaca; data asli dipertahankan.", _unreadable)
+    except Exception:
+        log.warning("Pemeriksaan dekripsi gagal.")
+
     await start_all_gateways()
     reply_task = asyncio.create_task(auto_reply_manager())
     rpc_permission_task = asyncio.create_task(sync_gateway_rpc_permissions())

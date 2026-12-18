@@ -33,3 +33,12 @@ venv/
 __pycache__/
 *.pyc
 *.log
+
+# Further backup and diagnostic exports
+*.sqlite-*
+*.sqlite3-*
+*.db.*
+*.old
+*.orig
+*.har
+*.log.*

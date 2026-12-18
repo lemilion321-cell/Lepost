@@ -176,7 +176,7 @@ class ReplyGateway(GatewayClient):
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.exception("Auto Reply gagal untuk akun %s", self.account_id)
+            log.warning("Auto Reply gagal untuk akun %s", self.account_id)
 
     async def stop(self):
         await super().stop()
@@ -210,6 +210,8 @@ async def auto_reply_manager():
                 for account_id in ids:
                     data = _load_acc_presence(account_id)
                     if not data:
+                        if account_id in gateways:
+                            await gateways.pop(account_id)[0].stop()
                         continue
                     signature = tuple(data[k] for k in ("token", "proxy", "status", "custom_text", "custom_emoji", "rpc_json"))
                     if account_id in gateways and gateways[account_id][1] == signature:
@@ -224,7 +226,7 @@ async def auto_reply_manager():
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception("Auto Reply manager gagal")
+                log.warning("Auto Reply manager gagal")
             await asyncio.sleep(5)
     finally:
         await asyncio.gather(*(gateway.stop() for gateway, _ in gateways.values()),
