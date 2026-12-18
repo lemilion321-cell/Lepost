@@ -1,5 +1,8 @@
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException
 
 from sqlalchemy import (
     String, Integer, Boolean, DateTime, ForeignKey, Text,
@@ -195,21 +198,37 @@ class UserLicense(Base):
     allow_auto_reply: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class ProxyConfigurationError(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=409,
+                         detail="Konfigurasi atau izin proxy akun tidak tersedia; koneksi langsung diblokir.")
+
+
 def effective_account_proxy(db, account: Account) -> str:
-    """Use the stored proxy only while the owner has access to that feature."""
+    """No proxy configured means direct; configured-but-unusable must fail closed."""
     if not account.proxy:
         return ""
-    owner = db.get(User, account.owner_id)
-    if not owner or owner.is_suspended:
-        return ""
-    if owner.is_admin:
-        return account.proxy
-    license_row = db.query(UserLicense).filter_by(user_id=account.owner_id).first()
-    if not license_row or not license_row.allow_proxy:
-        return ""
-    if license_row.expires_at and license_row.expires_at <= utcnow():
-        return ""
-    return account.proxy
+    try:
+        proxy = account.proxy.strip()
+        parsed = urlsplit(proxy)
+        if (parsed.scheme not in {"http", "socks4", "socks5"}
+                or not parsed.hostname or not parsed.port
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+                or any(c.isspace() for c in proxy)):
+            raise ValueError("invalid proxy")
+        owner = db.get(User, account.owner_id)
+        if not owner or owner.is_suspended:
+            raise ValueError("unavailable owner")
+        if not owner.is_admin:
+            license_row = db.query(UserLicense).filter_by(user_id=account.owner_id).first()
+            if (not license_row or not license_row.allow_proxy
+                    or (license_row.expires_at and license_row.expires_at <= utcnow())):
+                raise ValueError("unavailable entitlement")
+    except (ValueError, TypeError, AttributeError):
+        logging.getLogger("autopost").warning("LEPOST_DIAG proxy_configuration_blocked account_id=%s", account.id)
+        raise ProxyConfigurationError() from None
+    return proxy
+
 
 
 def _migrate():

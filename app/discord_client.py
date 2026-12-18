@@ -1,9 +1,12 @@
 import asyncio
 import hashlib
+import random
+import re
+import secrets
 import json
 import logging
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
@@ -14,6 +17,7 @@ log = logging.getLogger("autopost.discord")
 
 # Process-local denial latch: never retry a credential rejected by authentication.
 _denied_credentials = {}
+_gateway_terminal = {}
 
 
 def _credential_id(token):
@@ -24,8 +28,35 @@ def _denial_status(token):
     return _denied_credentials.get(_credential_id(token))
 
 
+def _gateway_auth_failed(token):
+    return _gateway_terminal.get(_credential_id(token)) == 4004
+
+
 def _deny(token, status):
-    _denied_credentials[_credential_id(token)] = status
+    if status == 401:
+        _denied_credentials[_credential_id(token)] = status
+
+
+def _diagnostic(event, **fields):
+    # Callers pass only fixed event names, numeric statuses and opaque trace IDs.
+    log.info("LEPOST_DIAG %s", json.dumps({"event": event, **fields}, sort_keys=True))
+
+
+def _safe_endpoint(path):
+    patterns = (
+        (r"/users/@me", "/users/@me"),
+        (r"/users/@me/settings", "/users/@me/settings"),
+        (r"/users/@me/guilds", "/users/@me/guilds"),
+        (r"/gateway", "/gateway"),
+        (r"/guilds/[0-9]+/channels", "/guilds/{id}/channels"),
+        (r"/channels/[0-9]+", "/channels/{id}"),
+        (r"/channels/[0-9]+/typing", "/channels/{id}/typing"),
+        (r"/channels/[0-9]+/messages", "/channels/{id}/messages"),
+    )
+    for pattern, label in patterns:
+        if re.fullmatch(pattern, path):
+            return label
+    return "/other"
 
 
 MAX_RETRY_429 = 3
@@ -57,6 +88,9 @@ class Discord:
         self.token = (token or "").strip()
         self.proxy = (proxy or "").strip()
         self.session: Optional[aiohttp.ClientSession] = None
+        self.trace_id = secrets.token_hex(8)
+        self.last_response_source = None
+        self.last_http_status = None
 
     async def __aenter__(self):
         connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
@@ -74,13 +108,23 @@ class Discord:
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
         denied = _denial_status(self.token)
-        if denied is not None:
-            return {"error": denied, "message": "Autentikasi atau akses ditolak."}
+        if denied == 401 or _gateway_auth_failed(self.token):
+            self.last_response_source = "identity_denial_cache" if denied == 401 else "gateway_auth_failure"
+            self.last_http_status = 401
+            _diagnostic("http_result", trace_id=self.trace_id, method=method,
+                        endpoint=_safe_endpoint(path), source=self.last_response_source,
+                        http_status=401, transport="proxy" if self.proxy else "direct")
+            return {"error": 401, "message": "Autentikasi identitas sebelumnya ditolak."}
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                self.last_response_source = "upstream"
+                self.last_http_status = r.status
+                _diagnostic("http_result", trace_id=self.trace_id, method=method,
+                            endpoint=_safe_endpoint(path), source="upstream", http_status=r.status,
+                            transport="proxy" if self.proxy else "direct")
                 if r.status in (401, 403):
-                    _deny(self.token, r.status)
-                    log.warning("Discord authentication/access rejected: status %s", r.status)
+                    if r.status == 401 and method == "GET" and path == "/users/@me":
+                        _deny(self.token, 401)
                     return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
 
@@ -109,7 +153,11 @@ class Discord:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # network / proxy / timeout / json
-            log.warning("Discord network request failed")
+            self.last_response_source = "client_exception"
+            self.last_http_status = None
+            _diagnostic("http_exception", trace_id=self.trace_id, method=method,
+                        endpoint=_safe_endpoint(path), exception_type=type(e).__name__,
+                        source="client_exception", transport="proxy" if self.proxy else "direct")
             return {"error": "NETWORK", "message": "Koneksi gagal; detail sensitif disembunyikan."}
 
     async def me(self):
@@ -176,43 +224,80 @@ import time
 GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
 
 class GatewayClient:
+    # These failures cannot be repaired by reconnecting the same configuration.
+    TERMINAL_CODES = {4004, 4010, 4011, 4012, 4013, 4014}
+
     def __init__(self, token: str, proxy: str = ""):
         self.token = token.strip()
         self.proxy = proxy.strip()
         self.ws = None
         self.session_id = None
+        self.resume_gateway_url = None
         self.sequence = None
         self._heartbeat_interval = None
+        self._heartbeat_task = None
+        self._heartbeat_ack = True
         self._running = False
         self._task = None
+        self._ready = asyncio.Event()
+        self._finished = asyncio.Event()
+        self.state = "disconnected"
+        self.gateway_id = secrets.token_hex(8)
+        self._ready_since = None
+        self.terminal_code = _gateway_terminal.get(_credential_id(self.token))
+        self.token_invalid = self.terminal_code == 4004
+        self.on_auth_failure = None
         self.status = "online"
         self.custom_text = ""
         self.custom_emoji = ""
         self.activities = []
 
     async def start(self):
+        if self._task and not self._task.done():
+            return
+        if self.terminal_code:
+            self._terminal(self.terminal_code)
+            self._finished.set()
+            return
+        if _denial_status(self.token) == 401:
+            self._finished.set()
+            return
+        self._ready.clear()
+        self._finished.clear()
         self._running = True
         self._task = asyncio.create_task(self._run())
 
     async def start_and_wait_ready(self, timeout=15):
-        self._ready = asyncio.Event()
-        self._running = True
-        self._task = asyncio.create_task(self._run())
+        await self.start()
+        ready = asyncio.create_task(self._ready.wait())
+        finished = asyncio.create_task(self._finished.wait())
         try:
-            await asyncio.wait_for(self._ready.wait(), timeout=timeout)
-        except asyncio.TimeoutError:
-            log.warning("Gateway ready timeout")
+            await asyncio.wait({ready, finished}, timeout=timeout,
+                               return_when=asyncio.FIRST_COMPLETED)
+            return self._ready.is_set()
+        finally:
+            for task in (ready, finished):
+                task.cancel()
+            await asyncio.gather(ready, finished, return_exceptions=True)
+
+    async def _stop_heartbeat(self):
+        task, self._heartbeat_task = self._heartbeat_task, None
+        if task and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def stop(self):
         self._running = False
-        if self.ws:
-            await self.ws.close()
-        if self._task:
+        if self._task and self._task is not asyncio.current_task():
             self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+            await asyncio.gather(self._task, return_exceptions=True)
+        await self._stop_heartbeat()
+        if self.ws and not self.ws.closed:
+            await self.ws.close()
+        self.ws = None
+        self._ready.clear()
+        self._finished.set()
+        self.state = "stopped"
 
     def update_presence(self, status, custom_text, custom_emoji, activities):
         self.status = status
@@ -229,82 +314,167 @@ class GatewayClient:
             acts.insert(0, custom)
         return {"op": 3, "d": {"since": 0, "activities": acts, "status": self.status, "afk": False}}
 
-    async def _run(self):
-        while self._running and _denial_status(self.token) is None:
-            try:
-                await self._connect()
-            except asyncio.CancelledError:
-                break
-            except aiohttp.WSServerHandshakeError as e:
-                if e.status in (401, 403):
-                    _deny(self.token, e.status)
-                    break
-                log.warning("Gateway handshake failed")
-                await asyncio.sleep(10)
-            except Exception:
-                log.warning("Gateway error")
-                await asyncio.sleep(10)
+    def _terminal(self, code):
+        self.terminal_code = code
+        _gateway_terminal[_credential_id(self.token)] = code
+        self.token_invalid = code == 4004
         self._running = False
+        self.state = "auth_failed" if self.token_invalid else "configuration_failed"
+        _diagnostic("gateway_terminal", close_code=code,
+                    gateway_id=self.gateway_id,
+                    token_invalid=self.token_invalid,
+                    transport="proxy" if self.proxy else "direct")
+        if self.token_invalid and self.on_auth_failure:
+            try:
+                self.on_auth_failure()
+            except Exception:
+                _diagnostic("gateway_status_persist_failed")
+
+    async def _run(self):
+        delay = 5
+        try:
+            while self._running and not self.terminal_code and _denial_status(self.token) != 401:
+                self._connection_ready = False
+                self._ready_since = None
+                try:
+                    await self._connect()
+                except asyncio.CancelledError:
+                    raise
+                except aiohttp.WSServerHandshakeError as exc:
+                    _diagnostic("gateway_handshake_failed", http_status=exc.status,
+                                gateway_id=self.gateway_id,
+                                transport="proxy" if self.proxy else "direct")
+                    if exc.status in (401, 403):
+                        # A rejected handshake is terminal for this run. 403 does
+                        # not prove that the credential itself is invalid.
+                        self._terminal(exc.status)
+                except Exception as exc:
+                    _diagnostic("gateway_exception", exception_type=type(exc).__name__,
+                                gateway_id=self.gateway_id,
+                                transport="proxy" if self.proxy else "direct")
+                finally:
+                    await self._stop_heartbeat()
+                    self.ws = None
+                    self._ready.clear()
+                if not self._running or self.terminal_code or _denial_status(self.token) == 401:
+                    break
+                if self._ready_since is not None and time.monotonic() - self._ready_since >= 60:
+                    delay = 5
+                self.state = "backoff"
+                _diagnostic("gateway_backoff", gateway_id=self.gateway_id, seconds=delay)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 60)
+        finally:
+            self._running = False
+            await self._stop_heartbeat()
+            self._finished.set()
+            if not self.terminal_code:
+                self.state = "stopped"
 
     async def _connect(self):
-        connector = None
-        if self.proxy:
-            from aiohttp_socks import ProxyConnector
-            connector = ProxyConnector.from_url(self.proxy)
+        connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9026 Chrome/108.0.5359.215 Electron/22.0.0 Safari/537.36",
             "Origin": "https://discord.com",
         }
+        self.state = "connecting"
+        _diagnostic("gateway_connect", gateway_id=self.gateway_id, transport="proxy" if self.proxy else "direct")
         async with aiohttp.ClientSession(connector=connector) as session:
-            async with session.ws_connect(GATEWAY_URL, headers=headers) as ws:
+            url = self.resume_gateway_url if self.session_id and self.sequence is not None else None
+            async with session.ws_connect(url or GATEWAY_URL, headers=headers) as ws:
                 self.ws = ws
-                async for msg in ws:
-                    if not self._running or _denial_status(self.token) is not None:
-                        break
-                    if msg.type == aiohttp.WSMsgType.TEXT:
-                        data = json.loads(msg.data)
-                        await self._handle(ws, data)
-                    elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
-                        break
-                if ws.close_code == 4004:
-                    _deny(self.token, 401)
+                try:
+                    async for msg in ws:
+                        if not self._running or _denial_status(self.token) == 401:
+                            break
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            await self._handle(ws, json.loads(msg.data))
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                            break
+                finally:
+                    await self._stop_heartbeat()
+                    _diagnostic("gateway_closed", close_code=ws.close_code,
+                                gateway_id=self.gateway_id,
+                                transport="proxy" if self.proxy else "direct")
+                    if ws.close_code in self.TERMINAL_CODES:
+                        self._terminal(ws.close_code)
+                    elif ws.close_code in (4007, 4009):
+                        self.session_id = None
+                        self.sequence = None
+                        self.resume_gateway_url = None
 
     async def _handle(self, ws, data):
-        op = data.get("op")
-        d = data.get("d")
-        s = data.get("s")
-        if s:
-            self.sequence = s
+        op, body = data.get("op"), data.get("d")
+        if data.get("s") is not None:
+            self.sequence = data["s"]
         if op == 10:
-            self._heartbeat_interval = d["heartbeat_interval"] / 1000
-            asyncio.create_task(self._heartbeat_loop(ws))
-            await self._identify(ws)
-        elif op == 0:
-            t = data.get("t")
-            if t == "READY":
-                self.session_id = d.get("session_id")
-                log.info("Gateway READY: %s", d.get("user", {}).get("username"))
-                await asyncio.sleep(1)
-                await ws.send_str(json.dumps(self._build_presence()))
-                await asyncio.sleep(2)
-                await ws.send_str(json.dumps(self._build_presence()))
-                if hasattr(self, '_ready'):
-                    self._ready.set()
-                await self.send_presence()
+            await self._stop_heartbeat()
+            self._heartbeat_interval = float(body["heartbeat_interval"]) / 1000
+            if self._heartbeat_interval <= 0:
+                raise ValueError("Invalid heartbeat interval")
+            self._heartbeat_ack = True
+            self.state = "identifying"
+            if self.session_id and self.sequence is not None:
+                await ws.send_str(json.dumps({"op": 6, "d": {
+                    "token": self.token, "session_id": self.session_id, "seq": self.sequence}}))
+            else:
+                await self._identify(ws)
+            self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(ws))
+        elif op == 11:
+            self._heartbeat_ack = True
         elif op == 1:
+            self._heartbeat_ack = False
             await ws.send_str(json.dumps({"op": 1, "d": self.sequence}))
+        elif op in (7, 9):
+            _diagnostic("gateway_reconnect_requested", gateway_id=self.gateway_id, opcode=op)
+            if op == 9 and body is not True:
+                self.session_id = None
+                self.resume_gateway_url = None
+                self.sequence = None
+            self.state = "reconnecting"
+            self._ready.clear()
+            await ws.close(code=4000)
+        elif op == 0 and data.get("t") in ("READY", "RESUMED"):
+            if data["t"] == "READY":
+                self.session_id = body.get("session_id")
+                # Only accept a Discord Gateway host, never an arbitrary URL.
+                candidate = body.get("resume_gateway_url") or ""
+                parsed = urlsplit(candidate)
+                if (parsed.scheme == "wss" and not parsed.username and not parsed.password
+                        and re.fullmatch(r"gateway(?:-[a-z0-9-]+)?\.discord\.gg", parsed.hostname or "")
+                        and parsed.port in (None, 443) and not parsed.query and not parsed.fragment
+                        and parsed.path in ("", "/")):
+                    self.resume_gateway_url = candidate.rstrip("/") + "/?v=10&encoding=json"
+            self.state = "ready"
+            self._connection_ready = True
+            self._ready_since = time.monotonic()
+            await self.send_presence()
+            self._ready.set()
+            _diagnostic("gateway_ready", gateway_id=self.gateway_id, resumed=data["t"] == "RESUMED")
 
     async def _heartbeat_loop(self, ws):
-        await asyncio.sleep(self._heartbeat_interval * 0.9)
-        while self._running and not ws.closed:
-            if _denial_status(self.token) is not None:
-                await ws.close()
-                break
-            try:
+        # Protocol jitter only; no traffic/fingerprint camouflage.
+        try:
+            await asyncio.sleep(random.random() * self._heartbeat_interval)
+            while self._running and not ws.closed:
+                if _denial_status(self.token) == 401:
+                    await ws.close(code=4000)
+                    return
+                if not self._heartbeat_ack:
+                    _diagnostic("gateway_heartbeat_ack_timeout", gateway_id=self.gateway_id)
+                    self._ready.clear()
+                    await ws.close(code=4000)
+                    return
+                self._heartbeat_ack = False
                 await ws.send_str(json.dumps({"op": 1, "d": self.sequence}))
                 await asyncio.sleep(self._heartbeat_interval)
-            except Exception:
-                break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _diagnostic("gateway_heartbeat_exception", gateway_id=self.gateway_id,
+                        exception_type=type(exc).__name__)
+            self._ready.clear()
+            await ws.close(code=4000)
 
     async def _identify(self, ws):
         p = self._build_presence()["d"]
@@ -341,6 +511,10 @@ class GatewayClient:
         }
         await ws.send_str(json.dumps(payload))
 
+
     async def send_presence(self):
-        if self.ws and not self.ws.closed and _denial_status(self.token) is None:
+        if (self.ws and not self.ws.closed and self.state == "ready"
+                and not self.terminal_code and _denial_status(self.token) != 401):
             await self.ws.send_str(json.dumps(self._build_presence()))
+            return True
+        return False
