@@ -491,6 +491,10 @@ html[data-lepost-app-entry] #view-login { display: none; }
 }
 .seg button:hover { color: var(--text2); }
 .seg button[aria-pressed="true"] { background: var(--flame); color: #1a0d07; }
+@media (max-width: 480px) {
+  #status-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #status-seg button { min-width: 0; min-height: 44px; padding: 8px; white-space: normal; }
+}
 
 .loglist {
   list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line);
@@ -641,7 +645,7 @@ html { scroll-behavior: smooth; }
 .dlg, .dialog { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 @media (max-width: 700px), (pointer: coarse) {
   .overlay, .dialog-overlay {
-    align-items: flex-start;
+    align-items: center;
     padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
   }
   .overlay > .dlg, .dialog-overlay > .dialog, .overlay > .dialog {
