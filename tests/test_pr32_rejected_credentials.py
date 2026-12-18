@@ -25,7 +25,7 @@ class RejectedCredentialTests(unittest.IsolatedAsyncioTestCase):
         client.session = session
         self.assertEqual((await client.me())['error'], status)
         self.assertEqual((await client.me())['error'], status)
-        session.request.assert_called_once()
+        self.assertEqual(session.request.call_count, 1 if status == 401 else 2)
         response.text.assert_not_called()
         other = Discord('fictional-different-credential')
         other.session = MagicMock()
@@ -36,5 +36,5 @@ class RejectedCredentialTests(unittest.IsolatedAsyncioTestCase):
     async def test_unauthorized_stops_repeat_requests(self):
         await self.check_rejection(401)
 
-    async def test_forbidden_stops_repeat_requests(self):
+    async def test_forbidden_is_returned_without_global_credential_block(self):
         await self.check_rejection(403)

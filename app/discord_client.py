@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
+from time import monotonic
 from typing import Optional
 from urllib.parse import quote
 
@@ -12,7 +14,8 @@ from config import DISCORD_API
 
 log = logging.getLogger("autopost.discord")
 
-# Process-local denial latch: never retry a credential rejected by authentication.
+# Suppress repeated unauthorized requests briefly without persisting stale results.
+DENIAL_TTL_SECONDS = 60.0
 _denied_credentials = {}
 
 
@@ -21,11 +24,21 @@ def _credential_id(token):
 
 
 def _denial_status(token):
-    return _denied_credentials.get(_credential_id(token))
+    key = _credential_id(token)
+    entry = _denied_credentials.get(key)
+    if entry is None:
+        return None
+    status, expires_at = entry
+    if monotonic() >= expires_at:
+        _denied_credentials.pop(key, None)
+        return None
+    return status
 
 
 def _deny(token, status):
-    _denied_credentials[_credential_id(token)] = status
+    # Forbidden access belongs to the request, not to the whole credential.
+    if status == 401:
+        _denied_credentials[_credential_id(token)] = (status, monotonic() + DENIAL_TTL_SECONDS)
 
 
 MAX_RETRY_429 = 3
@@ -79,7 +92,8 @@ class Discord:
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
                 if r.status in (401, 403):
-                    _deny(self.token, r.status)
+                    if r.status == 401:
+                        _deny(self.token, r.status)
                     log.warning("Discord authentication/access rejected: status %s", r.status)
                     return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
@@ -190,8 +204,6 @@ class Discord:
         return res
 
 
-import time
-
 GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
 
 class GatewayClient:
@@ -256,7 +268,8 @@ class GatewayClient:
                 break
             except aiohttp.WSServerHandshakeError as e:
                 if e.status in (401, 403):
-                    _deny(self.token, e.status)
+                    if e.status == 401:
+                        _deny(self.token, e.status)
                     break
                 log.warning("Gateway handshake failed")
                 await asyncio.sleep(10)
