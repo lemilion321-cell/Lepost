@@ -92,7 +92,7 @@ class AccountStatusTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.api.Discord", return_value=self.discord):
             with self.assertRaises(HTTPException) as error:
                 await api.update_presence(self.account.id, api.PresenceIn(
-                    discord_status="dnd"), self.owner, self.db)
+                    discord_status="dnd", keep_online=1), self.owner, self.db)
         self.assertEqual(error.exception.status_code, 409)
         self.db.refresh(self.account)
         self.assertEqual(self.account.discord_status, "online")

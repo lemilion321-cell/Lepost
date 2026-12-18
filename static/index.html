@@ -566,7 +566,9 @@
     </div>
     <div class="field" style="margin-top:8px">
       <label class="label"><input type="checkbox" id="status-keep-online"> Tetap online 24/7. Server menjaga akun tetap tersambung dengan status ini walau kamu offline.</label>
+      <p class="hint">Saat 24/7 dimatikan, setelan disimpan di LePost tanpa mengubah status di Discord.</p>
     </div>
+    <button type="button" id="btn-reset-status" class="btn btn-block">Matikan 24/7 &amp; reset setelan lokal</button>
     <div class="dlg-actions" style="margin-top:16px">
       <button type="button" class="btn" data-act="close" data-dialog="dlg-status">Batal</button>
       <button type="button" id="btn-save-status" class="btn btn-primary">Simpan status</button>
@@ -680,6 +682,6 @@
   </div>
 
   <script src="/static/i18n.js?v=16"></script>
-  <script src="/static/app.js?v=97" onerror="document.documentElement.removeAttribute('data-lepost-app-entry')"></script>
+  <script src="/static/app.js?v=98" onerror="document.documentElement.removeAttribute('data-lepost-app-entry')"></script>
 </body>
 </html>

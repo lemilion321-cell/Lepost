@@ -960,6 +960,11 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
         acc.token_valid = True
         acc.token_checked_at = utcnow()
         acc.token_enc = _enc_token(token)
+        # Replacing a credential must not resume a persistent connection.
+        acc.keep_online = 0
+        acc.discord_status = "online"
+        acc.discord_custom_text = ""
+        acc.discord_custom_emoji = ""
         acc.discord_username = result.get("username", acc.discord_username)
         acc.dc_id = str(result.get("id", getattr(acc, "dc_id", "") or ""))
         acc.dc_avatar = result.get("avatar", "") or getattr(acc, "dc_avatar", "") or ""
@@ -977,6 +982,9 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
     if data.label is not None:
         acc.label = data.label.strip() or acc.label
     db.commit()
+    if data.token is not None:
+        from app.worker import stop_gateway
+        await stop_gateway(aid)
     return {"id": acc.id, "label": acc.label, "dc_user": acc.discord_username, "proxy": bool(acc.proxy)}
 
 
@@ -2305,6 +2313,22 @@ class RpcIn(BaseModel):
 @router.patch("/accounts/{aid}/presence")
 async def update_presence(aid: int, inp: PresenceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
+    if not inp.keep_online:
+        # Disabling local automation must remain available without credentials.
+        acc = db.query(Account).filter(
+            Account.id == aid, Account.owner_id == user.id,
+            Account.deleted_at.is_(None),
+        ).populate_existing().with_for_update().first()
+        if acc is None:
+            raise HTTPException(404, "Akun ga ketemu")
+        acc.keep_online = 0
+        acc.discord_status = inp.discord_status
+        acc.discord_custom_text = inp.discord_custom_text
+        acc.discord_custom_emoji = inp.discord_custom_emoji
+        db.commit()
+        from app.worker import stop_gateway
+        await stop_gateway(aid)
+        return {"ok": True, "applied_to_discord": False}
     encrypted = acc.token_enc
     async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
         res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
