@@ -23,6 +23,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, verify_pw, make_token, hash_pw
 from app.discord_client import Discord
+from app.credentials import CredentialError, decrypt_credential
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
 from config import TOKEN_ENC_KEY
 
@@ -35,13 +36,11 @@ def _enc_token(raw: str) -> str:
 
 
 def _dec_token(enc: str) -> str:
-    """Dekripsi Discord token dari DB. Kalau gagal (data lama plaintext), kembalikan as-is."""
     try:
-        return _fernet.decrypt(enc.encode()).decode()
-    except Exception:
-        import logging as _lg
-        _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai - re-save token akun ini!")
-        return enc
+        return decrypt_credential(enc)
+    except CredentialError:
+        raise HTTPException(409, "Kredensial tersimpan tidak dapat dibaca. Hubungi admin.") from None
+
 
 log = logging.getLogger("autopost.api")
 router = APIRouter()
@@ -235,7 +234,7 @@ def _q_out(q: Query) -> dict:
 
 def _discord_fail(res: dict, what: str):
     status = res.get("error")
-    raise HTTPException(400, f"{what}: {res.get('message') or status} ({status})")
+    raise HTTPException(400, f"{what}: request gagal ({status})")
 
 
 def _get_ul(db: Session, uid: int) -> Optional[UserLicense]:
@@ -920,7 +919,7 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
     if "error" in result:
         if result["error"] == 401:
             return {"valid": False, "message": "Token tidak valid / sudah mati"}
-        return {"valid": False, "message": result.get("message", "Gagal konek Discord")}
+        return {"valid": None, "message": "Validitas tidak dapat dikonfirmasi; pemeriksaan ditolak atau gagal."}
     return {"valid": True, "username": result.get("username", ""), "id": result.get("id", "")}
 
 @router.post("/accounts")
@@ -1035,7 +1034,7 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
     async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         result = await dc.me()
     if "error" in result:
-        raise HTTPException(400, result.get("message", "Gagal konek Discord"))
+        raise HTTPException(400, "Sinkronisasi profil gagal atau akses ditolak.")
     acc.discord_username = result.get("username", acc.discord_username)
     acc.dc_id = str(result.get("id", "") or "")
     acc.dc_avatar = result.get("avatar", "") or ""
@@ -2415,9 +2414,11 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
 
         if "error" in result:
             code = result.get("error")
-            if code in (401, 403):
+            if code == 401:
                 token_valid = False
-                error_msg = "Token invalid/expired or forbidden"
+                error_msg = "Autentikasi ditolak (401)"
+            elif code == 403:
+                error_msg = "Akses ditolak (403); validitas tidak terkonfirmasi"
             else:
                 # Network, rate-limit, and server errors do not prove the token is invalid.
                 error_msg = f"Discord API error: {code}"
@@ -2431,7 +2432,7 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
     except Exception as e:
         # Connectivity or unexpected failures leave validity unconfirmed.
         token_valid = None
-        error_msg = str(e)
+        error_msg = "Kredensial tidak dapat dibaca atau pemeriksaan gagal."
     
     return {
         "id": acc.id,

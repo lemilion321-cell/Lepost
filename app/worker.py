@@ -9,23 +9,15 @@ from datetime import datetime, timedelta
 import aiohttp
 from sqlalchemy import or_
 
-from cryptography.fernet import Fernet
+from app.credentials import CredentialError, decrypt_credential
 
 from app.discord_client import Discord
 from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy
-from config import TOKEN_ENC_KEY
-
-_fernet = Fernet(TOKEN_ENC_KEY)
 
 
 def _dec_token(enc: str) -> str:
-    """Dekripsi token dari DB. Fallback ke plaintext untuk data lama (migrasi transparan)."""
-    try:
-        return _fernet.decrypt(enc.encode()).decode()
-    except Exception:
-        import logging as _lg
-        _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai di worker - re-save token akun!")
-        return enc
+    return decrypt_credential(enc)
+
 
 log = logging.getLogger("autopost.worker")
 
@@ -354,7 +346,7 @@ async def _validate_token(acc: dict, qid: int):
                 _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
             elif code == 403:
-                _log(qid, "ERROR", f"[{acc['label']}] Token diblokir (403). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
+                _log(qid, "ERROR", f"[{acc['label']}] Akses ditolak (403). Query dihentikan otomatis; validitas token belum terkonfirmasi.")
                 return _INVALID_TOKEN
             elif code == 429:
                 retry_after = res.get("retry_after") or ""
@@ -369,7 +361,7 @@ async def _validate_token(acc: dict, qid: int):
     except asyncio.CancelledError:
         raise
     except Exception as e:
-        _log(qid, "ERROR", f"[{acc['label']}] Error saat validasi token: {e}")
+        _log(qid, "ERROR", f"[{acc['label']}] Pemeriksaan kredensial gagal.")
         return False
 
 
@@ -434,8 +426,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
-        if code == 401:
-            _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Ganti token akun lewat menu Akun → Edit Token.")
+        if code in (401, 403):
+            _log(qid, "ERROR", f"[{acc['label']}] Autentikasi atau akses ditolak ({code}). Request dihentikan.")
             return _INVALID_TOKEN
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
@@ -476,7 +468,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            _log(qid, "ERROR", f"Webhook tembusan error: {e}")
+            _log(qid, "ERROR", "Webhook tembusan gagal.")
 
     return True
 
@@ -658,10 +650,19 @@ async def run_query_loop(q_id: int):
         except asyncio.CancelledError:
             _mark_worker(q_id, "cancelled")
             raise
+        except CredentialError:
+            with SessionLocal() as db:
+                q = db.get(Query, q_id)
+                if q:
+                    q.status = "stopped"
+                    db.commit()
+            _log(q_id, "ERROR", "Kredensial tidak dapat dibaca; query dihentikan.")
+            _mark_worker(q_id, "stopped")
+            return
         except Exception as e:
-            log.exception("Worker error (query %s)", q_id)
-            _log(q_id, "ERROR", f"Worker error: {e}")
-            _mark_worker(q_id, "error", str(e))
+            log.warning("Worker error (query %s)", q_id)
+            _log(q_id, "ERROR", "Worker error; detail sensitif disembunyikan.")
+            _mark_worker(q_id, "error", "Worker error")
             await asyncio.sleep(10)
 # ─────────────────────────── Gateway Manager ───────────────────────────
 from app.discord_client import GatewayClient
@@ -680,8 +681,13 @@ def _load_acc_presence(acc_id: int):
             owner.is_admin or (license_row and license_row.allow_rpc and
                                (license_row.expires_at is None or license_row.expires_at > utcnow()))
         ))
+        try:
+            token = _dec_token(a.token_enc)
+        except CredentialError:
+            log.warning("Kredensial akun %s tidak dapat dibaca; gateway diblokir.", acc_id)
+            return None
         return {
-            "token": _dec_token(a.token_enc),
+            "token": token,
             "proxy": effective_account_proxy(db, a),
             "status": a.discord_status or "online",
             "custom_text": a.discord_custom_text or "",
