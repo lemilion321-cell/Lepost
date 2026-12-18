@@ -893,7 +893,14 @@ def get_activity(days: int = 7, user: User = Depends(current_user), db: Session 
 @router.get("/logs")
 def get_logs(limit: int = 50, user: User = Depends(current_user), db: Session = Depends(get_db)):
     limit = max(1, min(limit, 500))
-    ids = [q.id for q in _visible_queries(db, user)]
+    # Personal activity stays scoped to the signed-in owner, including admins.
+    # Customer inspection has a separate /admin/users/{uid}/logs endpoint.
+    owned = _owned_ids(db, user)
+    ids = []
+    for q in db.query(Query).all():
+        account_ids = _q_acc_ids(q)
+        if account_ids and account_ids <= owned:
+            ids.append(q.id)
     if not ids:
         return []
     rows = (db.query(Log)
