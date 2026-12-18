@@ -34,11 +34,18 @@ async function prepare(page) {
     await page.waitForTimeout(220);
     await page.touchscreen.tap(2,280);
     assert.equal(await page.locator('#dlg-status').isVisible(),true,'mobile backdrop tap must not dismiss dialog');
-    const topBefore=(await page.locator('#dlg-status > .dlg').boundingBox()).y;
+    async function assertCentered(selector) {
+      const rect=await page.locator(selector).boundingBox();
+      const viewport=page.viewportSize();
+      assert.ok(Math.abs(rect.x+rect.width/2-viewport.width/2)<3,`${selector} is not horizontally centered`);
+      assert.ok(Math.abs(rect.y+rect.height/2-viewport.height/2)<3,`${selector} is not vertically centered`);
+      assert.ok(rect.y>=10 && rect.y+rect.height<=viewport.height-10,`${selector} extends outside viewport`);
+    }
+    await assertCentered('#dlg-status > .dlg');
+    if(process.env.LEPOST_DIALOG_SCREENSHOT)await page.screenshot({path:process.env.LEPOST_DIALOG_SCREENSHOT});
     await page.setViewportSize({width:393,height:450});
     await page.waitForTimeout(120);
-    const topAfter=(await page.locator('#dlg-status > .dlg').boundingBox()).y;
-    assert.ok(Math.abs(topAfter-topBefore)<3,`dialog jumped after viewport resize: ${topBefore} -> ${topAfter}`);
+    await assertCentered('#dlg-status > .dlg');
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:200,y:345}]});
     for(const y of [310,270,220,170])await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:200,y}]});
@@ -49,6 +56,24 @@ async function prepare(page) {
     await page.setViewportSize({width:393,height:852});
     await page.locator('#dlg-status .dlg-head button').click();
     assert.equal(await page.locator('#dlg-status').isVisible(),false);
+    for(const viewport of [{width:360,height:640},{width:393,height:852},{width:768,height:1024}]) {
+      await page.setViewportSize(viewport);
+      for(const id of ['dlg-status','dlg-post','dlg-bypass','dlg-webhook','dlg-edit-token','dlg-edit-label','dlg-lic','dlg-confirm','dlg-add-acc']) {
+        await page.evaluate(id=>openDialog(id),id);
+        await page.waitForTimeout(220);
+        await assertCentered(`#${id} > :is(.dlg, .dialog)`);
+        if(id==='dlg-status') {
+          const bounds=await page.locator('#status-seg').boundingBox();
+          for(const button of await page.locator('#status-seg button').all()) {
+            const rect=await button.boundingBox();
+            assert.ok(rect.x>=bounds.x && rect.x+rect.width<=bounds.x+bounds.width+1,'status option is clipped');
+            if(viewport.width<=480)assert.ok(rect.height>=44,'mobile status option is too short');
+          }
+        }
+        await page.evaluate(id=>closeDialog(id),id);
+      }
+    }
+    await page.setViewportSize({width:393,height:852});
     const beforeRender=await page.locator('#acc-list').evaluate(el=>el.scrollTop);
     await page.evaluate(()=>{state.accounts[0].label='Fixture renamed';renderAccountList(true);});
     assert.equal(await page.locator('#acc-list').evaluate(el=>el.scrollTop),beforeRender,'refresh must retain account scroll');
@@ -73,6 +98,6 @@ async function prepare(page) {
     await desktop.mouse.click(4,200);
     assert.equal(await desktop.locator('#dlg-status').isVisible(),false,'desktop backdrop tap should dismiss dialog');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({mobileBackdropSafe:true,nativeTouchScrollSafe:true,stableTopDuringViewportResize:true,accountScrollPreserved:true,pressedButtonSurvivesRefresh:true,explicitCloseWorks:true,desktopDragSafe:true,desktopClickWorks:true,pageErrors:errors}));
+    console.log(JSON.stringify({mobileBackdropSafe:true,nativeTouchScrollSafe:true,dialogsCenteredAtMultipleViewportSizes:true,accountScrollPreserved:true,pressedButtonSurvivesRefresh:true,explicitCloseWorks:true,desktopDragSafe:true,desktopClickWorks:true,pageErrors:errors}));
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
