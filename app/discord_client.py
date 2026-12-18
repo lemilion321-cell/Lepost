@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 from typing import Optional
@@ -10,6 +11,22 @@ from aiohttp_socks import ProxyConnector
 from config import DISCORD_API
 
 log = logging.getLogger("autopost.discord")
+
+# Process-local denial latch: never retry a credential rejected by authentication.
+_denied_credentials = {}
+
+
+def _credential_id(token):
+    return hashlib.sha256(token.encode()).digest()
+
+
+def _denial_status(token):
+    return _denied_credentials.get(_credential_id(token))
+
+
+def _deny(token, status):
+    _denied_credentials[_credential_id(token)] = status
+
 
 MAX_RETRY_429 = 3
 RETRY_INLINE_MAX = 60.0     # FIX-429
@@ -53,9 +70,16 @@ class Discord:
             await self.session.close()
 
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
-        """Return JSON Discord kalau sukses, atau {"error": status, "message": str, "body": str}."""
+        """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
+        denied = _denial_status(self.token)
+        if denied is not None:
+            return {"error": denied, "message": "Autentikasi atau akses ditolak."}
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                if r.status in (401, 403):
+                    _deny(self.token, r.status)
+                    log.warning("Discord authentication/access rejected: status %s", r.status)
+                    return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
 
                 if r.status == 429:
@@ -72,29 +96,19 @@ class Discord:
                         await asyncio.sleep(wait + 0.5)
                         return await self._req(method, path, _retry + 1, **kw)
                     # Habis retry — kembalikan error dengan retry_after supaya worker bisa sleep
-                    msg = "Rate limited"
-                    try:
-                        msg = json.loads(txt).get("message", msg)
-                    except Exception:
-                        pass  # response HTML/non-JSON, pakai pesan generik
-                    log.warning("Discord API %s %s -> 429 (habis retry): %s", method, path, msg)
-                    return {"error": 429, "message": msg, "retry_after": wait, "body": txt}
+                    log.warning("Discord API rate limited")
+                    return {"error": 429, "message": "Rate limited", "retry_after": wait}
 
                 if r.status >= 400:
-                    msg = txt[:200]
-                    try:
-                        msg = json.loads(txt).get("message", msg)
-                    except Exception:
-                        pass
-                    log.warning("Discord API %s %s -> %s: %s", method, path, r.status, msg)
-                    return {"error": r.status, "message": msg, "body": txt}
+                    log.warning("Discord API request failed: status %s", r.status)
+                    return {"error": r.status, "message": "Request Discord gagal."}
 
                 return json.loads(txt) if txt else {}
         except asyncio.CancelledError:
             raise
         except Exception as e:  # network / proxy / timeout / json
-            log.warning("Network error %s %s: %s", method, path, e)
-            return {"error": "NETWORK", "message": str(e) or e.__class__.__name__, "body": str(e)}
+            log.warning("Discord network request failed")
+            return {"error": "NETWORK", "message": "Koneksi gagal; detail sensitif disembunyikan."}
 
 
     async def check_token(self):
@@ -224,14 +238,21 @@ class GatewayClient:
         return {"op": 3, "d": {"since": 0, "activities": acts, "status": self.status, "afk": False}}
 
     async def _run(self):
-        while self._running:
+        while self._running and _denial_status(self.token) is None:
             try:
                 await self._connect()
             except asyncio.CancelledError:
                 break
-            except Exception as e:
-                log.warning("Gateway error, reconnect in 10s: %s", e)
+            except aiohttp.WSServerHandshakeError as e:
+                if e.status in (401, 403):
+                    _deny(self.token, e.status)
+                    break
+                log.warning("Gateway handshake failed")
                 await asyncio.sleep(10)
+            except Exception:
+                log.warning("Gateway error")
+                await asyncio.sleep(10)
+        self._running = False
 
     async def _connect(self):
         connector = None
@@ -246,13 +267,15 @@ class GatewayClient:
             async with session.ws_connect(GATEWAY_URL, headers=headers) as ws:
                 self.ws = ws
                 async for msg in ws:
-                    if not self._running:
+                    if not self._running or _denial_status(self.token) is not None:
                         break
                     if msg.type == aiohttp.WSMsgType.TEXT:
                         data = json.loads(msg.data)
                         await self._handle(ws, data)
                     elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                         break
+                if ws.close_code == 4004:
+                    _deny(self.token, 401)
 
     async def _handle(self, ws, data):
         op = data.get("op")
@@ -282,6 +305,9 @@ class GatewayClient:
     async def _heartbeat_loop(self, ws):
         await asyncio.sleep(self._heartbeat_interval * 0.9)
         while self._running and not ws.closed:
+            if _denial_status(self.token) is not None:
+                await ws.close()
+                break
             try:
                 await ws.send_str(json.dumps({"op": 1, "d": self.sequence}))
                 await asyncio.sleep(self._heartbeat_interval)
@@ -325,5 +351,5 @@ class GatewayClient:
         await ws.send_str(json.dumps(payload))
 
     async def send_presence(self):
-        if self.ws and not self.ws.closed:
+        if self.ws and not self.ws.closed and _denial_status(self.token) is None:
             await self.ws.send_str(json.dumps(self._build_presence()))

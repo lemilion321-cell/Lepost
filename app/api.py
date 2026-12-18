@@ -21,6 +21,7 @@ from cryptography.fernet import Fernet
 
 from app.auth import current_user, hash_pw
 from app.discord_client import Discord
+from app.credentials import CredentialError, decrypt_credential
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
 from config import TOKEN_ENC_KEY
 
@@ -33,11 +34,10 @@ def _enc_token(raw: str) -> str:
 
 
 def _dec_token(enc: str) -> str:
-    from app.token_storage import decrypt_token
     try:
-        return decrypt_token(enc)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
+        return decrypt_credential(enc)
+    except CredentialError:
+        raise HTTPException(409, "Kredensial tersimpan tidak dapat dibaca. Hubungi admin.") from None
 
 
 log = logging.getLogger("autopost.api")
@@ -246,7 +246,7 @@ def _q_out(q: Query, accounts: dict) -> dict:
 
 def _discord_fail(res: dict, what: str):
     status = res.get("error")
-    raise HTTPException(400, f"{what}: {res.get('message') or status} ({status})")
+    raise HTTPException(400, f"{what}: request gagal ({status})")
 
 
 def _get_ul(db: Session, uid: int) -> Optional[UserLicense]:
@@ -849,7 +849,7 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
     if "error" in result:
         if result["error"] == 401:
             return {"valid": False, "message": "Token tidak valid / sudah mati"}
-        return {"valid": False, "message": result.get("message", "Gagal konek Discord")}
+        return {"valid": None, "message": "Validitas tidak dapat dikonfirmasi; pemeriksaan ditolak atau gagal."}
     return {"valid": True, "username": result.get("username", ""), "id": result.get("id", "")}
 
 @router.post("/accounts")
@@ -987,7 +987,7 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
     async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
         result = await dc.me()
     if "error" in result:
-        raise HTTPException(400, result.get("message", "Gagal konek Discord"))
+        raise HTTPException(400, "Sinkronisasi profil gagal atau akses ditolak.")
     acc.discord_username = result.get("username", acc.discord_username)
     acc.dc_id = str(result.get("id", "") or "")
     acc.dc_avatar = result.get("avatar", "") or ""

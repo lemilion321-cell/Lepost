@@ -258,26 +258,21 @@ async def lifespan(app: FastAPI):
         except Exception as _e:
             log.warning("Migrasi ChannelState error (mungkin sudah di-migrate): %s", _e)
             _conn.rollback()
-    # Auto re-encrypt plaintext tokens
+    # Audit encryption without rewriting credentials or contacting Discord.
     try:
-        from app.token_storage import encrypt_legacy_token
-        _db = SessionLocal()
-        _accs = _db.query(Account).filter(Account.deleted_at.is_(None)).all()
-        _plaintext_count = 0
-        for _a in _accs:
-            migrated = encrypt_legacy_token(_a.token_enc)
-            if migrated != _a.token_enc:
-                _a.token_enc = migrated
-                _plaintext_count += 1
-        if _plaintext_count > 0:
-            _db.commit()
-            log.info("🔐 Auto re-encrypted %d plaintext tokens", _plaintext_count)
-        else:
-            log.info("✅ Semua token sudah encrypted")
-        _db.close()
-    except Exception as _e:
-        log.warning("Auto re-encrypt tokens error: %s", _e)
-    
+        from app.credentials import CredentialError, decrypt_credential
+        with SessionLocal() as db:
+            unreadable = 0
+            for account in db.query(Account).filter(Account.deleted_at.is_(None)).all():
+                try:
+                    decrypt_credential(account.token_enc)
+                except CredentialError:
+                    unreadable += 1
+            if unreadable:
+                log.warning("%s kredensial tidak dapat dibaca; data asli dipertahankan.", unreadable)
+    except Exception:
+        log.warning("Pemeriksaan dekripsi gagal.")
+
     profile_task = asyncio.create_task(backfill_account_profiles())
     await start_all_gateways()
     reply_task = asyncio.create_task(auto_reply_manager())
