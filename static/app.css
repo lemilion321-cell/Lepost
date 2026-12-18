@@ -637,6 +637,19 @@ html { scroll-behavior: smooth; }
 /* ---------- ADMIN & LISENSI ---------- */
 .dlg-wide { max-width: 640px; }
 .dlg-sm { max-width: 400px; }
+.overlay, .dialog-overlay { overscroll-behavior: contain; }
+.dlg, .dialog { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+@media (max-width: 700px), (pointer: coarse) {
+  .overlay, .dialog-overlay {
+    align-items: flex-start;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .overlay > .dlg, .dialog-overlay > .dialog, .overlay > .dialog {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overflow-anchor: none;
+  }
+}
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sub-h { font-size: 13px; font-weight: 700; margin: 18px 0 8px; color: var(--text2); }
 .key-new { margin: 14px 0 0; padding: 12px; border: 1px dashed var(--flame-line); background: var(--flame-soft); border-radius: var(--r); display: grid; gap: 8px; }

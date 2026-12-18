@@ -1062,7 +1062,6 @@ async function viewUserLogs(id, name) {
       </div>`;
       document.body.appendChild(overlay);
       overlay.querySelector('#user-logs-close').addEventListener('click', () => closeDialog('dlg-user-logs'));
-      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-logs'); });
     }
     overlay.querySelector('#user-logs-title').textContent = `Log: ${name}`;
     const body = overlay.querySelector('#user-logs-body');
@@ -1167,7 +1166,7 @@ function openDialog(id, opener) {
     refreshPostAccountPicker();
   }
   document.body.classList.add('lock');
-  (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus();
+  (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus({preventScroll: true});
 }
 function closeDialog(id) {
   const d = $(id); if (!d || d.hidden) return;
@@ -1178,7 +1177,7 @@ function closeDialog(id) {
   if (id === 'dlg-post') resetPostForm();
   if (id === 'dlg-bypass') resetBypassForm();
   const back = state.openers[id];
-  try { if (back && back.isConnected) back.focus(); } catch { /* ignore */ }
+  try { if (back && back.isConnected) back.focus({preventScroll: true}); } catch { /* ignore */ }
 }
 function topOverlay() {
   const open = document.querySelectorAll('.overlay:not([hidden]), .dialog-overlay:not([hidden])');
@@ -1196,11 +1195,29 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); top._cancel ? top._cancel() : closeDialog(top.id); }
   if (e.key === 'Tab') trapFocus(e, top);
 });
-document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('pointerdown', e => {
-    if (e.target !== o) return;
-    o._cancel ? o._cancel() : closeDialog(o.id);
-  });
+let backdropPress = null;
+document.addEventListener('pointerdown', event => {
+  backdropPress = null;
+  const overlay = event.target;
+  // Touch users close dialogs explicitly, so swipes and keyboard dismissal stay safe.
+  if (event.pointerType === 'touch' || matchMedia('(pointer: coarse)').matches || event.button !== 0) return;
+  if (!(overlay instanceof Element) || !overlay.matches('.overlay, .dialog-overlay') || topOverlay() !== overlay) return;
+  backdropPress = {overlay, pointerId: event.pointerId, x: event.clientX, y: event.clientY};
+});
+document.addEventListener('pointermove', event => {
+  if (backdropPress && backdropPress.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - backdropPress.x, event.clientY - backdropPress.y) > 8) {
+    backdropPress = null;
+  }
+});
+document.addEventListener('pointercancel', () => { backdropPress = null; });
+document.addEventListener('pointerup', event => {
+  const press = backdropPress;
+  backdropPress = null;
+  if (!press || press.pointerId !== event.pointerId || event.target !== press.overlay ||
+      topOverlay() !== press.overlay ||
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) return;
+  press.overlay._cancel ? press.overlay._cancel() : closeDialog(press.overlay.id);
 });
 
 /* ───────── routing ───────── */
@@ -1795,6 +1812,32 @@ async function validateAccountsInBackground() {
   if (await loadAccounts() && currentRoute() === 'accounts') renderAccountList();
 }
 
+let accountGestureId = null;
+let accountRenderDelay = null;
+let accountRenderPending = false;
+let accountRenderForce = false;
+document.addEventListener('pointerdown', event => {
+  if (!(event.target instanceof Element) || !event.target.closest('#acc-list')) return;
+  accountGestureId = event.pointerId;
+  clearTimeout(accountRenderDelay);
+  accountRenderDelay = null;
+}, true);
+function finishAccountGesture(event) {
+  if (accountGestureId === null || (event && event.pointerId !== accountGestureId)) return;
+  accountGestureId = null;
+  // Let the same gesture's click finish before replacing any action buttons.
+  accountRenderDelay = setTimeout(() => {
+    accountRenderDelay = null;
+    if (!accountRenderPending) return;
+    const force = accountRenderForce;
+    accountRenderPending = accountRenderForce = false;
+    renderAccountList(force);
+  }, 350);
+}
+document.addEventListener('pointerup', finishAccountGesture, true);
+document.addEventListener('pointercancel', finishAccountGesture, true);
+window.addEventListener('blur', () => finishAccountGesture());
+
 const statusBadge = (a) => {
   const s = a.discord_status || 'online';
   const colors = {online:'#23a55a',idle:'#f0b232',dnd:'#f23f43',invisible:'#80848e'};
@@ -1806,6 +1849,12 @@ const statusBadge = (a) => {
 function renderAccountList(force = false) {
   const box = $('acc-list');
   if (!box) return;
+  if (accountGestureId !== null || accountRenderDelay !== null) {
+    accountRenderPending = true;
+    accountRenderForce ||= force;
+    return;
+  }
+  const previousScrollTop = box.scrollTop;
   if (!state.accounts.length) {
     box.innerHTML = emptyBlock('Belum ada akun', 'Tambahkan akun pertama supaya bisa dipilih saat membuat jadwal.', 'add-account', 'Tambah Akun', emptyBrandLogo);
     state.sig['accounts'] = '';
@@ -1865,6 +1914,7 @@ function renderAccountList(force = false) {
     </div>`;
   }).join('');
   filterAccountCards();
+  box.scrollTop = previousScrollTop;
 }
 
 function renderBypassAccounts() {
