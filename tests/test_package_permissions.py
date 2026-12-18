@@ -110,9 +110,15 @@ class PackagePermissionTests(unittest.IsolatedAsyncioTestCase):
         gateway = type('Gateway', (), {})()
         gateway.proxy = ''
         gateway.activities = [{'type': 0, 'name': 'Example'}]
+        gateway._credential_signature = ('test', '')
+        gateway._configuration_signature = None
+        gateway.update_presence = lambda status, text, emoji, acts: setattr(gateway, 'activities', acts)
         gateway.send_presence = AsyncMock()
         with patch.object(worker, '_gateways', {self.account.id: gateway}), \
-             patch.object(worker, '_load_acc_presence', return_value={'rpc_json': '{}', 'proxy': ''}), \
+             patch.object(worker, '_load_acc_presence', return_value={
+                 'rpc_json': '{}', 'proxy': '', 'token': 'test', 'keep_online': 1,
+                 'reply_enabled': False, 'status': 'online', 'custom_text': '',
+                 'custom_emoji': '', 'credential_version': 'test'}), \
              patch.object(worker.asyncio, 'sleep', side_effect=__import__('asyncio').CancelledError):
             with self.assertRaises(__import__('asyncio').CancelledError):
                 await worker.sync_gateway_rpc_permissions()
@@ -133,27 +139,33 @@ class PackagePermissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(worker._load_acc_presence(self.account.id)['proxy'], self.account.proxy)
             self.license.allow_proxy = False
             self.db.commit()
-            self.assertEqual(worker._load_acc(self.account.id)['proxy'], '')
-            self.assertEqual(worker._load_acc_presence(self.account.id)['proxy'], '')
+            from app.models import ProxyConfigurationError
+            with self.assertRaises(ProxyConfigurationError):
+                worker._load_acc(self.account.id)
+            with self.assertRaises(ProxyConfigurationError):
+                worker._load_acc_presence(self.account.id)
             self.assertEqual(self.account.proxy, 'socks5://proxy.example:1080')
             self.license.allow_proxy = True
             self.db.commit()
             self.assertEqual(worker._load_acc(self.account.id)['proxy'], self.account.proxy)
 
-    async def test_live_gateway_reconnects_when_proxy_permission_changes(self):
+    async def test_live_gateway_stops_when_proxy_permission_disappears(self):
         import asyncio
         from unittest.mock import AsyncMock
         from app import worker
+        from app.models import ProxyConfigurationError
 
         gateway = type('Gateway', (), {})()
         gateway.proxy = 'socks5://proxy.example:1080'
         gateway.activities = []
         gateway.send_presence = AsyncMock()
+        gateway.stop = AsyncMock()
         with patch.object(worker, '_gateways', {self.account.id: gateway}), \
-             patch.object(worker, '_load_acc_presence', return_value={'proxy': '', 'rpc_json': '{}'}), \
+             patch.object(worker, '_load_acc_presence', side_effect=ProxyConfigurationError()), \
              patch.object(worker, 'restart_gateway', new_callable=AsyncMock) as restart, \
              patch.object(worker.asyncio, 'sleep', side_effect=asyncio.CancelledError):
             with self.assertRaises(asyncio.CancelledError):
                 await worker.sync_gateway_rpc_permissions()
-        restart.assert_awaited_once_with(self.account.id)
+        restart.assert_not_awaited()
+        gateway.stop.assert_awaited_once()
         gateway.send_presence.assert_not_awaited()

@@ -867,43 +867,59 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
 
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    token, proxy = data.token.strip(), data.proxy.strip()
-    if proxy:
-        _require_feature(db, user, "allow_proxy")
-    if proxy and not PROXY_RE.match(proxy):
-        raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
-    # cek lisensi & limit akun (admin bebas)
-    _require_active_license(db, user)
-    if not user.is_admin:
-        ul = _get_ul(db, user.id)
-        if ul and ul.max_accounts > 0:
-            cur = _user_account_count(db, user.id)
-            if cur >= ul.max_accounts:
+    from time import perf_counter
+    import secrets
+    diagnostic_id = secrets.token_hex(8)
+    diagnostic_started = perf_counter()
+    diagnostic_stage = "precheck"
+    log.info("LEPOST_DIAG add_account_start trace_id=%s", diagnostic_id)
+    try:
+        token, proxy = data.token.strip(), data.proxy.strip()
+        if proxy:
+            _require_feature(db, user, "allow_proxy")
+        if proxy and not PROXY_RE.match(proxy):
+            raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
+        # cek lisensi & limit akun (admin bebas)
+        _require_active_license(db, user)
+        if not user.is_admin:
+            ul = _get_ul(db, user.id)
+            if ul and ul.max_accounts > 0:
+                cur = _user_account_count(db, user.id)
+                if cur >= ul.max_accounts:
+                    raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
+        diagnostic_stage = "identity_validation"
+        async with Discord(token, proxy) as dc:
+            dc.trace_id = diagnostic_id
+            dc.trace_origin = 'account_add'
+            result = await dc.me()
+        if "error" in result:
+            if result["error"] == 401:
+                raise HTTPException(400, "Token ga valid / udah mati (401)")
+            _discord_fail(result, "Gagal cek token")
+        if not user.is_admin:
+            ul = _lock_active_license(db, user)
+            if proxy and not ul.allow_proxy:
+                raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
+            if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
                 raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
-    async with Discord(token, proxy) as dc:
-        dc.trace_origin = 'account_add'
-        result = await dc.me()
-    if "error" in result:
-        if result["error"] == 401:
-            raise HTTPException(400, "Token ga valid / udah mati (401)")
-        _discord_fail(result, "Gagal cek token")
-    if not user.is_admin:
-        ul = _lock_active_license(db, user)
-        if proxy and not ul.allow_proxy:
-            raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
-        if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
-            raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
-    a = Account(
-        owner_id=user.id, label=data.label.strip(),
-        token_enc=_enc_token(token), proxy=proxy, token_valid=True, token_checked_at=utcnow(),
-        discord_username=result.get("username", ""),
-        dc_id=str(result.get("id", "")),
-        dc_avatar=result.get("avatar", "") or "",
-    )
-    db.add(a)
-    db.commit()
-    _trace_saved_token(a, token, 'account_add')
-    return {"id": a.id, "label": a.label, "dc_user": a.discord_username, "proxy": bool(a.proxy)}
+        diagnostic_stage = "database_save"
+        a = Account(
+            owner_id=user.id, label=data.label.strip(),
+            token_enc=_enc_token(token), proxy=proxy, token_valid=True, token_checked_at=utcnow(),
+            discord_username=result.get("username", ""),
+            dc_id=str(result.get("id", "")),
+            dc_avatar=result.get("avatar", "") or "",
+        )
+        db.add(a)
+        db.commit()
+        _trace_saved_token(a, token, 'account_add')
+        log.info("LEPOST_DIAG add_account_complete trace_id=%s elapsed_ms=%d", diagnostic_id, int((perf_counter() - diagnostic_started) * 1000))
+        return {"id": a.id, "label": a.label, "dc_user": a.discord_username, "proxy": bool(a.proxy)}
+    except Exception as exc:
+        log.warning("LEPOST_DIAG add_account_failed trace_id=%s stage=%s exception_type=%s elapsed_ms=%d",
+                    diagnostic_id, diagnostic_stage, type(exc).__name__,
+                    int((perf_counter() - diagnostic_started) * 1000))
+        raise
 
 
 @router.delete("/accounts/{aid}")

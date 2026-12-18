@@ -5,12 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 os.environ.setdefault('DB_URL', 'sqlite://')
 os.environ.setdefault('JWT_SECRET', 'denial-cache-tests-only')
 from aiohttp import WSServerHandshakeError
-from app.discord_client import Discord, GatewayClient, _denial_status, _deny, _denied_credentials
+from app.discord_client import Discord, GatewayClient, _denial_status, _deny, _denied_credentials, _gateway_terminal
 
 
 class DenialCacheTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         _denied_credentials.clear()
+        _gateway_terminal.clear()
         self.clock_patch = patch('app.discord_client.monotonic', return_value=100.0)
         self.clock = self.clock_patch.start()
         self.response = MagicMock(status=401, headers={})
@@ -25,6 +26,7 @@ class DenialCacheTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.clock_patch.stop()
         _denied_credentials.clear()
+        _gateway_terminal.clear()
 
     async def test_401_suppresses_requests_until_exactly_sixty_seconds(self):
         self.assertEqual((await self.client.me())['error'], 401)
@@ -90,15 +92,14 @@ class DenialCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(gateway._running)
         self.assertIsNone(_denial_status(self.client.token))
 
-    async def test_gateway_401_obeys_same_sixty_second_ttl(self):
+    async def test_gateway_401_stops_without_global_identity_denial(self):
         gateway = GatewayClient(self.client.token)
         gateway._running = True
         gateway._connect = AsyncMock(side_effect=WSServerHandshakeError(
             request_info=MagicMock(), history=(), status=401, message='fixture unauthorized'))
         await gateway._run()
-        self.assertEqual(_denial_status(self.client.token), 401)
-        self.clock.return_value = 160
         self.assertIsNone(_denial_status(self.client.token))
+        self.assertEqual(gateway.terminal_code, 401)
         self.assertFalse(gateway._running)
         gateway._connect.assert_awaited_once()
 

@@ -12,7 +12,7 @@ from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.discord_oauth import router as discord_oauth_router
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
-from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
+from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions, stop_all_gateways
 from config import BASE_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -288,6 +288,7 @@ async def lifespan(app: FastAPI):
         for t in app.state.tasks.values():
             t.cancel()
         await asyncio.gather(profile_task, reply_task, rpc_permission_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
+        await stop_all_gateways()
 
 
 app = FastAPI(lifespan=lifespan)
