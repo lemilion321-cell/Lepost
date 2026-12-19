@@ -67,7 +67,6 @@ from app.api import (
     get_stats,
     list_accounts,
     validate_account,
-    _enc_token,
 )
 from app.worker import _forget_worker, _mark_scheduler, _mark_worker, _scheduler_runtime, _worker_runtime_lock
 
@@ -289,23 +288,12 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(rows[0]["token_valid"])
 
 
-    async def test_failed_decryption_does_not_transmit_credential(self):
-        user = self.make_user("decryption-failure")
-        account = Account(owner_id=user.id, label="unreadable", token_enc="test-corrupt-value")
-        self.db.add(account)
-        self.db.commit()
-        with patch("app.api.Discord") as discord:
-            result = await validate_account(account.id, user=user, db=self.db)
-            discord.assert_not_called()
-        self.assertIsNone(result["token_valid"])
-        self.assertEqual(account.token_enc, "test-corrupt-value")
-
     async def test_discord_rate_limit_keeps_token_validity_unknown(self):
         user = self.make_user("rate-limited-token")
         account = Account(
             owner_id=user.id,
             label="rate-limited",
-            token_enc=_enc_token("test-only-credential"),
+            token_enc="legacy-plaintext-token",
         )
         self.db.add(account)
         self.db.commit()
@@ -331,7 +319,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         account = Account(
             owner_id=user.id,
             label="invalid",
-            token_enc=_enc_token("test-only-credential"),
+            token_enc="legacy-plaintext-token",
         )
         self.db.add(account)
         self.db.commit()

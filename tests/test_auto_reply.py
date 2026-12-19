@@ -57,8 +57,6 @@ class AutoReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_gateway_filters_and_sends_dm_once(self):
         save_settings(self.account.id, AutoReplyInput(enabled=True, message="hello"), user=self.owner, db=self.db)
         gateway = ReplyGateway(self.account.id, "token", "")
-        gateway.reply_enabled = True
-        gateway._running = True
         gateway.self_id = "900"
         event = {"op": 0, "t": "MESSAGE_CREATE", "d": {"id": "1001", "channel_id": "1234", "author": {"id": "123"}}}
         ws = AsyncMock()

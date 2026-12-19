@@ -128,7 +128,7 @@ def claim_reply(account_id: int, sender_id: str, message_id: str):
 
 from app.discord_client import Discord, GatewayClient
 from app.models import SessionLocal
-from app.worker import reconcile_account_gateway
+from app.worker import _build_activities, _load_acc_presence
 
 log = logging.getLogger("autopost.auto_reply")
 
@@ -139,14 +139,13 @@ class ReplyGateway(GatewayClient):
         self.account_id = account_id
         self.self_id = None
         self._pending = set()
-        self.reply_enabled = False
 
     async def _handle(self, ws, data):
         event = data.get("t")
         body = data.get("d") or {}
         if event == "READY":
             self.self_id = str((body.get("user") or {}).get("id") or "")
-        if event == "MESSAGE_CREATE" and self.self_id and self.reply_enabled:
+        if event == "MESSAGE_CREATE" and self.self_id:
             author = body.get("author") or {}
             sender_id = str(author.get("id") or "")
             channel_id = str(body.get("channel_id") or "")
@@ -161,14 +160,10 @@ class ReplyGateway(GatewayClient):
         await super()._handle(ws, data)
 
     async def _reply(self, sender_id, channel_id, message_id):
-        if not self.reply_enabled or not self._running or self.terminal_code:
-            return
         try:
             async with Discord(self.token, self.proxy) as discord:
                 channel = await discord.get_channel(channel_id)
                 if channel.get("type") != 1:
-                    return
-                if not self.reply_enabled or not self._running:
                     return
                 message = claim_reply(self.account_id, sender_id, message_id)
                 if not message:
@@ -181,34 +176,56 @@ class ReplyGateway(GatewayClient):
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.warning("Auto Reply gagal untuk akun %s", self.account_id)
+            log.exception("Auto Reply gagal untuk akun %s", self.account_id)
 
     async def stop(self):
         await super().stop()
-        pending = tuple(self._pending)
-        for task in pending:
+        for task in self._pending:
             task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
+        if self._pending:
+            await asyncio.gather(*self._pending, return_exceptions=True)
 
 
 async def auto_reply_manager():
-    previous_ids = set()
-    while True:
-        try:
-            with SessionLocal() as db:
-                ids = {row.account_id for row in db.query(AutoReplySetting).filter_by(enabled=True).all()}
-            for account_id in ids | previous_ids:
-                try:
-                    await reconcile_account_gateway(account_id)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    log.warning("LEPOST_DIAG auto_reply_gateway_sync_failed account_id=%s exception_type=%s",
-                                account_id, type(exc).__name__)
-            previous_ids = ids
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.warning("LEPOST_DIAG auto_reply_manager_failed exception_type=%s", type(exc).__name__)
-        await asyncio.sleep(5)
+    gateways = {}
+    try:
+        while True:
+            try:
+                with SessionLocal() as db:
+                    ids = []
+                    settings = db.query(AutoReplySetting).filter_by(enabled=True).all()
+                    for setting in settings:
+                        account = db.get(Account, setting.account_id)
+                        owner = db.get(User, account.owner_id) if account else None
+                        if not owner or owner.is_suspended:
+                            continue
+                        try:
+                            _require_license(db, owner)
+                        except HTTPException:
+                            continue
+                        ids.append(setting.account_id)
+                for account_id in set(gateways) - set(ids):
+                    gateway, _ = gateways.pop(account_id)
+                    await gateway.stop()
+                for account_id in ids:
+                    data = _load_acc_presence(account_id)
+                    if not data:
+                        continue
+                    signature = tuple(data[k] for k in ("token", "proxy", "status", "custom_text", "custom_emoji", "rpc_json"))
+                    if account_id in gateways and gateways[account_id][1] == signature:
+                        continue
+                    if account_id in gateways:
+                        await gateways.pop(account_id)[0].stop()
+                    gateway = ReplyGateway(account_id, data["token"], data["proxy"])
+                    gateway.update_presence(data["status"], data["custom_text"], data["custom_emoji"],
+                                            _build_activities(data["rpc_json"]))
+                    await gateway.start()
+                    gateways[account_id] = (gateway, signature)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Auto Reply manager gagal")
+            await asyncio.sleep(5)
+    finally:
+        await asyncio.gather(*(gateway.stop() for gateway, _ in gateways.values()),
+                             return_exceptions=True)

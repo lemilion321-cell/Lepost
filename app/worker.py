@@ -9,15 +9,23 @@ from datetime import datetime, timedelta
 import aiohttp
 from sqlalchemy import or_
 
-from app.credentials import CredentialError, decrypt_credential
+from cryptography.fernet import Fernet
 
-from app.discord_client import Discord, _denial_status, _gateway_auth_failed
-from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy, ProxyConfigurationError
+from app.discord_client import Discord
+from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy
+from config import TOKEN_ENC_KEY
+
+_fernet = Fernet(TOKEN_ENC_KEY)
 
 
 def _dec_token(enc: str) -> str:
-    return decrypt_credential(enc)
-
+    """Dekripsi token dari DB. Fallback ke plaintext untuk data lama (migrasi transparan)."""
+    try:
+        return _fernet.decrypt(enc.encode()).decode()
+    except Exception:
+        import logging as _lg
+        _lg.getLogger("autopost").warning("SECURITY: token plaintext fallback dipakai di worker - re-save token akun!")
+        return enc
 
 log = logging.getLogger("autopost.worker")
 
@@ -346,7 +354,7 @@ async def _validate_token(acc: dict, qid: int):
                 _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
             elif code == 403:
-                _log(qid, "ERROR", f"[{acc['label']}] Akses ditolak (403). Query dihentikan otomatis; validitas token belum terkonfirmasi.")
+                _log(qid, "ERROR", f"[{acc['label']}] Token diblokir (403). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
             elif code == 429:
                 retry_after = res.get("retry_after") or ""
@@ -361,7 +369,7 @@ async def _validate_token(acc: dict, qid: int):
     except asyncio.CancelledError:
         raise
     except Exception as e:
-        _log(qid, "ERROR", f"[{acc['label']}] Pemeriksaan kredensial gagal.")
+        _log(qid, "ERROR", f"[{acc['label']}] Error saat validasi token: {e}")
         return False
 
 
@@ -426,8 +434,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
-        if code in (401, 403):
-            _log(qid, "ERROR", f"[{acc['label']}] Autentikasi atau akses ditolak ({code}). Request dihentikan.")
+        if code == 401:
+            _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Ganti token akun lewat menu Akun → Edit Token.")
             return _INVALID_TOKEN
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
@@ -468,7 +476,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            _log(qid, "ERROR", "Webhook tembusan gagal.")
+            _log(qid, "ERROR", f"Webhook tembusan error: {e}")
 
     return True
 
@@ -650,25 +658,15 @@ async def run_query_loop(q_id: int):
         except asyncio.CancelledError:
             _mark_worker(q_id, "cancelled")
             raise
-        except (CredentialError, ProxyConfigurationError):
-            with SessionLocal() as db:
-                q = db.get(Query, q_id)
-                if q:
-                    q.status = "stopped"
-                    db.commit()
-            _log(q_id, "ERROR", "Kredensial atau konfigurasi proxy tidak tersedia; query dihentikan.")
-            _mark_worker(q_id, "stopped")
-            return
         except Exception as e:
-            log.warning("Worker error (query %s)", q_id)
-            _log(q_id, "ERROR", "Worker error; detail sensitif disembunyikan.")
-            _mark_worker(q_id, "error", "Worker error")
+            log.exception("Worker error (query %s)", q_id)
+            _log(q_id, "ERROR", f"Worker error: {e}")
+            _mark_worker(q_id, "error", str(e))
             await asyncio.sleep(10)
 # ─────────────────────────── Gateway Manager ───────────────────────────
 from app.discord_client import GatewayClient
 
-_gateways: dict = {}  # Sole process-local Gateway registry.
-_gateway_locks: dict = {}
+_gateways: dict = {}  # {acc_id: GatewayClient}
 
 def _load_acc_presence(acc_id: int):
     db = SessionLocal()
@@ -682,20 +680,8 @@ def _load_acc_presence(acc_id: int):
             owner.is_admin or (license_row and license_row.allow_rpc and
                                (license_row.expires_at is None or license_row.expires_at > utcnow()))
         ))
-        try:
-            token = _dec_token(a.token_enc)
-        except CredentialError:
-            log.warning("Kredensial akun %s tidak dapat dibaca; gateway diblokir.", acc_id)
-            return None
-        from app.auto_reply import AutoReplySetting
-        reply_setting = db.get(AutoReplySetting, acc_id)
-        reply_allowed = bool(owner and not owner.is_suspended and (
-            owner.is_admin or (license_row and license_row.allow_auto_reply and
-                               (license_row.expires_at is None or license_row.expires_at > utcnow()))
-        ))
         return {
-            "reply_enabled": bool(reply_allowed and reply_setting and reply_setting.enabled),
-            "token": token,
+            "token": _dec_token(a.token_enc),
             "proxy": effective_account_proxy(db, a),
             "status": a.discord_status or "online",
             "custom_text": a.discord_custom_text or "",
@@ -745,116 +731,73 @@ def _build_activities(rpc_json: str) -> list:
     except Exception:
         return []
 
-async def _stop_registered_gateway(acc_id):
-    gateway = _gateways.get(acc_id)
-    if gateway:
-        await gateway.stop()
-        # Remove only after cleanup; another owner must not overlap the socket.
-        _gateways.pop(acc_id, None)
-
-
-async def reconcile_account_gateway(acc_id, one_shot=False):
-    """The sole process-local owner of every account's Gateway connection."""
-    lock = _gateway_locks.setdefault(acc_id, asyncio.Lock())
-    async with lock:
-        try:
-            data = _load_acc_presence(acc_id)
-        except ProxyConfigurationError:
-            await _stop_registered_gateway(acc_id)
-            raise
-        if not data:
-            await _stop_registered_gateway(acc_id)
-            return None
-        if _denial_status(data["token"]) == 401 or _gateway_auth_failed(data["token"]):
-            await _stop_registered_gateway(acc_id)
-            return None
-        persistent = bool(data["keep_online"] or data["reply_enabled"])
-        if not persistent and not one_shot:
-            await _stop_registered_gateway(acc_id)
-            return None
-        signature = (data["token"], data["proxy"])
-        gateway = _gateways.get(acc_id)
-        if gateway and gateway._credential_signature != signature:
-            await _stop_registered_gateway(acc_id)
-            gateway = None
-        configuration = tuple(data[k] for k in (
-            "status", "custom_text", "custom_emoji", "rpc_json", "reply_enabled"))
-        if gateway:
-            gateway.reply_enabled = data["reply_enabled"]
-            if gateway._configuration_signature != configuration:
-                gateway.update_presence(data["status"], data["custom_text"], data["custom_emoji"],
-                                        _build_activities(data["rpc_json"]))
-                gateway._configuration_signature = configuration
-                await gateway.send_presence()
-            if not persistent:
-                await _stop_registered_gateway(acc_id)
-            # Do not restart a terminal or deliberately stopped connection here.
-            return gateway
-        from app.auto_reply import ReplyGateway
-        gateway = ReplyGateway(acc_id, data["token"], data["proxy"])
-        gateway.reply_enabled = data["reply_enabled"]
-        gateway._credential_signature = signature
-        gateway._configuration_signature = configuration
-        gateway.update_presence(data["status"], data["custom_text"], data["custom_emoji"],
-                                _build_activities(data["rpc_json"]))
-        _gateways[acc_id] = gateway
-        log.info("LEPOST_DIAG gateway_owned account_id=%s gateway_id=%s transport=%s",
-                 acc_id, getattr(gateway, 'gateway_id', 'mock'),
-                 "proxy" if data["proxy"] else "direct")
-        try:
-            if persistent:
-                await gateway.start()
-            else:
-                ready = await gateway.start_and_wait_ready(timeout=15)
-                log.info("LEPOST_DIAG gateway_one_shot account_id=%s ready=%s", acc_id, ready)
-                await _stop_registered_gateway(acc_id)
-        except BaseException:
-            await _stop_registered_gateway(acc_id)
-            raise
-        return gateway
-
-
 async def sync_gateway_rpc_permissions():
+    """Refresh live RPC activities when a license changes, without restarting posting."""
     while True:
-        for account_id in list(_gateways):
+        for account_id, gateway in list(_gateways.items()):
             try:
-                await reconcile_account_gateway(account_id)
+                data = _load_acc_presence(account_id)
+                if data and gateway.proxy != data["proxy"]:
+                    try:
+                        await restart_gateway(account_id)
+                    except Exception:
+                        # Keep the old entry so the next pass can retry a failed reconnect.
+                        _gateways.setdefault(account_id, gateway)
+                        raise
+                    continue
+                desired = _build_activities(data["rpc_json"]) if data else []
+                # Elapsed timestamps change when rebuilt; compare the remaining fields.
+                def comparable(activities):
+                    return [{k: v for k, v in activity.items() if k != "timestamps"}
+                            for activity in activities]
+                if comparable(gateway.activities) == comparable(desired):
+                    continue
+                previous = gateway.activities
+                gateway.activities = desired
+                try:
+                    await gateway.send_presence()
+                except Exception:
+                    gateway.activities = previous
+                    raise
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:
-                log.warning("LEPOST_DIAG gateway_sync_failed account_id=%s exception_type=%s",
-                            account_id, type(exc).__name__)
+            except Exception:
+                log.exception("Unable to refresh RPC permission for account %s", account_id)
         await asyncio.sleep(5)
 
 
 async def start_gateway(acc_id: int):
-    return await reconcile_account_gateway(acc_id, one_shot=True)
+    await stop_gateway(acc_id)
+    data = _load_acc_presence(acc_id)
+    if not data:
+        return
+    gw = GatewayClient(data["token"], data["proxy"])
+    activities = _build_activities(data["rpc_json"])
+    gw.update_presence(data["status"], data["custom_text"], data["custom_emoji"], activities)
+    if data["keep_online"]:
+        _gateways[acc_id] = gw
+        await gw.start()
+        log.info("Gateway started (24/7) for acc_id=%s", acc_id)
+    else:
+        await gw.start_and_wait_ready(timeout=15)
+        await asyncio.sleep(2)
+        await gw.stop()
+        log.info("Gateway presence sent (one-shot) for acc_id=%s", acc_id)
 
-
-async def stop_gateway(acc_id: int, force=False):
-    if not force:
-        # Presence can be disabled while Auto Reply still needs the shared socket.
-        return await reconcile_account_gateway(acc_id)
-    async with _gateway_locks.setdefault(acc_id, asyncio.Lock()):
-        await _stop_registered_gateway(acc_id)
-
+async def stop_gateway(acc_id: int):
+    gw = _gateways.pop(acc_id, None)
+    if gw:
+        await gw.stop()
+        log.info("Gateway stopped for acc_id=%s", acc_id)
 
 async def restart_gateway(acc_id: int):
-    return await reconcile_account_gateway(acc_id, one_shot=True)
-
+    await start_gateway(acc_id)
 
 async def start_all_gateways():
-    with SessionLocal() as db:
-        ids = [a.id for a in db.query(Account).filter(
-            Account.keep_online == 1).all()]
-    for account_id in ids:
-        try:
-            await reconcile_account_gateway(account_id)
-        except ProxyConfigurationError:
-            # Fail this account closed without preventing the service from starting.
-            log.warning("LEPOST_DIAG gateway_proxy_blocked account_id=%s", account_id)
-
-
-async def stop_all_gateways():
-    for account_id in list(_gateways):
-        await stop_gateway(account_id, force=True)
+    db = SessionLocal()
+    try:
+        accs = db.query(Account).filter(Account.keep_online == 1).all()
+        for a in accs:
+            await start_gateway(a.id)
+    finally:
+        db.close()
