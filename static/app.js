@@ -1776,8 +1776,9 @@ async function loadAccounts() {
     renderBypassAccounts();
     clearBg('accounts');
     
-    // Auto-validate accounts di background (silent, tidak render saat validating)
-    validateAccountsInBackground();
+    // Auto-validate background dimatikan: cek token berulang ke Discord tanpa proxy
+    // memicu force-logout sesi asli + token invalid (lihat insiden 19 Des 2026).
+    // validateAccountsInBackground();
     return true;
   } catch (e) {
     reportBg('accounts', 'Akun belum bisa dimuat: ' + e.message);
