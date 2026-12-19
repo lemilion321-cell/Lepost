@@ -14,7 +14,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from config import DISCORD_API
-from app.token_diagnostics import trace_token
+from app.token_diagnostics import trace_token, trace_http
 
 log = logging.getLogger("autopost.discord")
 
@@ -119,11 +119,20 @@ class Discord:
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
         request_id = secrets.token_hex(6)
+        diagnostic_started = time.monotonic()
         trace_args = dict(origin=self.trace_origin, account_id=self.trace_account_id,
                           request_id=request_id, path=path)
+        def http_log(event, source, status=None):
+            trace_http(self.token, event, source=source, status=status,
+                       method=method, path=path, request_id=request_id,
+                       origin=self.trace_origin, account_id=self.trace_account_id,
+                       proxy_used=bool(self.proxy), attempt=_retry,
+                       started_at=diagnostic_started)
+
         track_response = path in {'/users/@me', '/users/@me/settings'}
         denied = _denial_status(self.token)
         if denied == 401:
+            http_log("denied", "cache", 401)
             trace_token(self.token, 'response', source='cache', status=401, **trace_args)
             self.last_response_source = "identity_denial_cache"
             self.last_http_status = 401
@@ -133,8 +142,10 @@ class Discord:
             return {"error": 401, "message": "Autentikasi identitas sebelumnya ditolak."}
         if track_response:
             trace_token(self.token, 'begin', **trace_args)
+        http_log("begin", "upstream")
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                http_log("response", "upstream", r.status)
                 if track_response or r.status in (401, 403):
                     trace_token(self.token, 'response', source='discord', status=r.status, **trace_args)
                 self.last_response_source = "upstream"
@@ -171,8 +182,10 @@ class Discord:
 
                 return json.loads(txt) if txt else {}
         except asyncio.CancelledError:
+            http_log("cancelled", "client")
             raise
         except Exception as e:  # network / proxy / timeout / json
+            http_log("exception", "client")
             if track_response:
                 trace_token(self.token, 'response', source='network', status='NETWORK', **trace_args)
             self.last_response_source = "client_exception"

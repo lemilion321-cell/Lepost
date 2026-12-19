@@ -4,8 +4,11 @@ import hmac
 import json
 import logging
 import secrets
+import time
+import os
 
 _log = logging.getLogger('autopost.token_flow')
+_http_log = logging.getLogger('autopost.http_trace')
 _process_key = secrets.token_bytes(32)
 _ORIGINS = {'unspecified', 'account_precheck', 'account_add', 'account_replace',
             'account_validate', 'account_profile', 'account_presence', 'gateway'}
@@ -52,4 +55,36 @@ def trace_token(token, event, *, origin='unspecified', account_id=None,
             record['stored_ref'] = stored_reference
         _log.info('TOKEN_FLOW %s', json.dumps(record, separators=(',', ':')))
     except Exception:
+        pass
+
+
+def trace_http(token, event, *, source, method, path, request_id,
+               origin, account_id, proxy_used, attempt, started_at, status=None):
+    """Record metadata only; no headers, bodies, raw URLs or exception text."""
+    try:
+        if event not in {'begin', 'response', 'denied', 'cancelled', 'exception'}:
+            return
+        record = {
+            'event': event,
+            'token_ref': token_reference(token),
+            'pid': os.getpid(),
+            'origin': origin if origin in _ORIGINS else 'unspecified',
+            'method': method if method in {'GET', 'POST', 'PATCH', 'PUT', 'DELETE'} else 'other',
+            'route': route_name(path),
+            'source': source if source in {'upstream', 'cache', 'client'} else 'other',
+            'transport': 'proxy' if proxy_used else 'direct',
+            'elapsed_ms': max(0, round((time.monotonic() - started_at) * 1000)),
+        }
+        if isinstance(account_id, int):
+            record['account_id'] = account_id
+        if isinstance(status, int):
+            record['status'] = status
+        if isinstance(attempt, int):
+            record['attempt'] = attempt
+        if (isinstance(request_id, str) and len(request_id) == 12
+                and all(c in '0123456789abcdef' for c in request_id)):
+            record['request_id'] = request_id
+        _http_log.info('HTTP_TRACE %s', json.dumps(record, separators=(',', ':')))
+    except Exception:
+        # A diagnostic failure must not change the request result.
         pass
