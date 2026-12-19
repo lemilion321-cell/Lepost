@@ -3,6 +3,8 @@ api.py — LePost backend (merged)
 Semua endpoint dari source_lama + endpoint baru untuk ui_baru:
   /me, /public, /signup, /redeem, /admin/*, /admin/broadcast
 """
+import asyncio
+import hashlib
 import json
 import os
 import re
@@ -849,6 +851,43 @@ class TokenCheckIn(BaseModel):
     token: str
     proxy: str = ""
 
+
+_account_identity_tasks = {}
+
+
+async def _account_identity(user_id, token, proxy, origin, *, trace_id=None, account_id=None):
+    """Share only an unfinished identity check for the same user and transport."""
+    loop = asyncio.get_running_loop()
+    key = (loop, user_id, hashlib.sha256(token.encode()).digest(),
+           hashlib.sha256(proxy.encode()).digest())
+    task = _account_identity_tasks.get(key)
+    if task is None or task.done():
+        async def validate():
+            async with Discord(token, proxy) as dc:
+                dc.trace_origin = origin
+                dc.trace_account_id = account_id
+                if trace_id is not None:
+                    dc.trace_id = trace_id
+                return await dc.me()
+
+        task = loop.create_task(validate())
+        _account_identity_tasks[key] = task
+
+        def forget(done):
+            if _account_identity_tasks.get(key) is done:
+                _account_identity_tasks.pop(key, None)
+            # A disconnected caller may leave no waiter for this task.
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(forget)
+    else:
+        log.info("LEPOST_DIAG identity_validation_shared origin=%s account_id=%s transport=%s",
+                 origin, account_id, "proxy" if proxy else "direct")
+    # One cancelled HTTP handler must not close another handler's validation session.
+    return dict(await asyncio.shield(task))
+
+
 @router.post("/accounts/check-token")
 async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
@@ -856,9 +895,7 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
         _require_feature(db, user, "allow_proxy")
     if not token:
         raise HTTPException(400, "Token kosong")
-    async with Discord(token, proxy) as dc:
-        dc.trace_origin = 'account_precheck'
-        result = await dc.me()
+    result = await _account_identity(user.id, token, proxy, 'account_precheck')
     if "error" in result:
         if result["error"] == 401:
             return {"valid": False, "message": "Token tidak valid / sudah mati"}
@@ -888,10 +925,8 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
                 if cur >= ul.max_accounts:
                     raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
         diagnostic_stage = "identity_validation"
-        async with Discord(token, proxy) as dc:
-            dc.trace_id = diagnostic_id
-            dc.trace_origin = 'account_add'
-            result = await dc.me()
+        result = await _account_identity(user.id, token, proxy, 'account_add',
+                                         trace_id=diagnostic_id)
         if "error" in result:
             if result["error"] == 401:
                 raise HTTPException(400, "Token ga valid / udah mati (401)")
@@ -979,10 +1014,8 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
         proxy = data.proxy.strip() if data.proxy is not None else effective_account_proxy(db, acc)
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
-        async with Discord(token, proxy) as dc:
-            dc.trace_origin = 'account_replace'
-            dc.trace_account_id = aid
-            result = await dc.me()
+        result = await _account_identity(user.id, token, proxy, 'account_replace',
+                                         account_id=aid)
         if "error" in result:
             if result["error"] == 401:
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
