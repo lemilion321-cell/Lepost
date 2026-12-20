@@ -36,6 +36,64 @@ def _diagnostic(event, **fields):
         pass
 
 
+def is_credential_rejection(result):
+    """Only a classified Discord API response is fresh credential evidence."""
+    return (isinstance(result, dict) and result.get('error') == 401
+            and result.get('auth_failure') is True
+            and result.get('source') == 'upstream')
+
+def is_access_blocked(result):
+    return isinstance(result, dict) and (
+        result.get('error') in (403, 'BLOCKED_BY_CLOUDFLARE', 'AUTH_UNCONFIRMED', 'IDENTITY_UNCONFIRMED')
+        or (result.get('error') == 401 and not is_credential_rejection(result))
+    )
+
+def _classify_http_error(status, headers, text, response_url):
+    """Classify received evidence without logging bodies or issuing requests."""
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError):
+        payload = None
+    sample = text[:65536].lower()
+    server = str(headers.get('Server', '')).lower()
+    challenge = str(headers.get('cf-mitigated', '')).lower() == 'challenge'
+    content_type = str(headers.get('Content-Type', '')).lower()
+    html = 'text/html' in content_type or sample.lstrip().startswith('<')
+    code = payload.get('code') if isinstance(payload, dict) else None
+    edge_code = 1010 if (code == 1010 or (
+        not isinstance(payload, dict) and re.search(r'\b1010\b', sample)
+    )) else None
+    branded = ('cloudflare' in server or 'cloudflare' in sample
+               or (bool(headers.get('CF-Ray')) and edge_code == 1010))
+    if (challenge or code == 1010 or (branded and edge_code == 1010)
+            or (status >= 400 and branded and html)):
+        return {'error': 'BLOCKED_BY_CLOUDFLARE', 'http_status': status,
+                'cloudflare_code': edge_code, 'source': 'edge', 'auth_failure': False,
+                'message': 'Rute diblokir Cloudflare; validitas token belum diketahui.'}
+    expected = urlsplit(DISCORD_API)
+    actual = urlsplit(str(response_url or ''))
+    api_response = (
+        actual.scheme == expected.scheme == 'https'
+        and actual.netloc == expected.netloc
+        and actual.path.startswith(expected.path.rstrip('/') + '/')
+        and 'application/json' in content_type
+        and isinstance(payload, dict) and isinstance(payload.get('message'), str)
+        and type(code) is int
+    )
+    if status >= 400 and api_response and (status == 401 or code in (40001, 50014)):
+        return {'error': 401, 'http_status': status, 'discord_code': code,
+                'source': 'upstream', 'auth_failure': True,
+                'message': 'Autentikasi ditolak oleh API Discord.'}
+    if status == 401:
+        return {'error': 'AUTH_UNCONFIRMED', 'http_status': status,
+                'source': 'upstream_unconfirmed', 'auth_failure': False,
+                'message': 'Respons 401 belum terkonfirmasi sebagai penolakan API Discord.'}
+    if status == 403:
+        return {'error': 403, 'http_status': status, 'source': 'upstream',
+                'auth_failure': False, 'message': 'Akses endpoint ditolak; token tidak ditandai invalid.'}
+    return None
+
+
 MAX_RETRY_429 = 3
 RETRY_INLINE_MAX = 60.0     # FIX-429
 RETRY_AFTER_CAP = 21600.0   # FIX-429: slowmode maks 6 jam
@@ -87,11 +145,14 @@ class Discord:
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
-                self.last_response_source = "upstream"
-                self.last_http_status = r.status
-                if r.status in (401, 403):
-                    return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
+                classified = _classify_http_error(r.status, r.headers, txt, r.url)
+                self.last_response_source = classified['source'] if classified else "upstream"
+                self.last_http_status = r.status
+                if classified is not None:
+                    log.warning("Discord request rejected: source=%s http_status=%s kind=%s",
+                                classified['source'], r.status, classified['error'])
+                    return classified
 
                 if r.status == 429:
                     wait = 5.0
@@ -114,7 +175,11 @@ class Discord:
                     log.warning("Discord API request failed: status %s", r.status)
                     return {"error": r.status, "message": "Request Discord gagal."}
 
-                return json.loads(txt) if txt else {}
+                payload = json.loads(txt) if txt else {}
+                if isinstance(payload, dict):
+                    # Only our error classifier can attach authentication evidence.
+                    payload.pop('auth_failure', None)
+                return payload
         except asyncio.CancelledError:
             raise
         except Exception as e:  # network / proxy / timeout / json
@@ -129,7 +194,13 @@ class Discord:
         return await self._req("GET", "/gateway")
 
     async def me(self):
-        return await self._req("GET", "/users/@me")
+        result = await self._req("GET", "/users/@me")
+        if isinstance(result, dict) and (
+                'error' in result or (isinstance(result.get('id'), str) and result['id'].strip())):
+            return result
+        return {'error': 'IDENTITY_UNCONFIRMED', 'http_status': self.last_http_status,
+                'source': 'upstream_unconfirmed', 'auth_failure': False,
+                'message': 'Respons bukan identitas akun Discord yang terkonfirmasi.'}
 
     async def set_custom_status(self, text: str = "", emoji: str = "", status: str = ""):
         """Simpan status + custom status permanen via user settings (persisten walau gateway disconnect)."""
@@ -180,7 +251,9 @@ class Discord:
         # Typing simulation: selalu aktif, durasi 3-10 detik sesuai panjang teks
         if content:
             typing_delay = min(max(len(content) / 50.0, 3.0), 10.0)
-            await self._req("POST", f"/channels/{ch}/typing")
+            typing_result = await self._req("POST", f"/channels/{ch}/typing")
+            if is_access_blocked(typing_result) or is_credential_rejection(typing_result):
+                return typing_result
             await asyncio.sleep(typing_delay)
 
         if can_send is not None and not can_send():

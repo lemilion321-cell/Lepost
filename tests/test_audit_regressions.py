@@ -79,9 +79,10 @@ class AccountStatusTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.api.Discord", return_value=self.discord):
             result = await api.validate_account(self.account.id, self.owner, self.db)
         self.assertIsNone(result["token_valid"])
-        self.assertIsNone(self.account.token_valid)
+        # A 403 is not fresh credential evidence; preserve the stored result/time.
+        self.assertIs(self.account.token_valid, True)
         self.assertEqual(self.account.token_enc, stored)
-        self.assertIsNotNone(self.account.token_checked_at)
+        self.assertIsNone(self.account.token_checked_at)
 
     async def test_token_change_during_presence_does_not_commit_settings(self):
         async def replace_token(*args):
