@@ -9,6 +9,7 @@ os.environ.setdefault('TOKEN_ENC_SECRET', 'token-diagnostic-tests-only')
 from app import api
 from app.discord_client import Discord, _denied_credentials
 from app.models import Account, Base, SessionLocal, User, engine
+from config import DISCORD_API
 from app.token_diagnostics import token_reference, trace_token
 
 
@@ -24,8 +25,8 @@ class TokenDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         _denied_credentials.clear()
 
     def client(self, status):
-        response = MagicMock(status=status, headers={})
-        response.text = AsyncMock(return_value='{"id":"123456","username":"fixture"}')
+        response = MagicMock(status=status, headers={'Content-Type':'application/json'}, url=DISCORD_API+'/users/@me')
+        response.text = AsyncMock(return_value='{"id":"123456","username":"fixture","message":"401: Unauthorized","code":0}')
         context = MagicMock()
         context.__aenter__ = AsyncMock(return_value=response)
         context.__aexit__ = AsyncMock(return_value=False)

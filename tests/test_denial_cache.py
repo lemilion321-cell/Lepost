@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault('DB_URL', 'sqlite://')
 os.environ.setdefault('JWT_SECRET', 'denial-cache-tests-only')
+from config import DISCORD_API
 from aiohttp import WSServerHandshakeError
 from app.discord_client import Discord, GatewayClient, _denial_status, _deny, _denied_credentials, _gateway_terminal
 
@@ -14,8 +15,8 @@ class DenialCacheTests(unittest.IsolatedAsyncioTestCase):
         _gateway_terminal.clear()
         self.clock_patch = patch('app.discord_client.monotonic', return_value=100.0)
         self.clock = self.clock_patch.start()
-        self.response = MagicMock(status=401, headers={})
-        self.response.text = AsyncMock(return_value='{"id":"fixture"}')
+        self.response = MagicMock(status=401, headers={'Content-Type':'application/json'}, url=DISCORD_API+'/users/@me')
+        self.response.text = AsyncMock(return_value='{"id":"fixture","message":"401: Unauthorized","code":0}')
         context = MagicMock()
         context.__aenter__ = AsyncMock(return_value=self.response)
         context.__aexit__ = AsyncMock(return_value=False)

@@ -355,7 +355,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
                 return False
 
             async def me(self):
-                return {"error": 401, "message": "unauthorized"}
+                return {"error": 401, "message": "unauthorized", "auth_failure": True, "source": "upstream"}
 
         with patch("app.api.Discord", return_value=FakeDiscord()):
             result = await validate_account(account.id, user=user, db=self.db)

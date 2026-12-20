@@ -190,7 +190,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         db.commit.assert_called_once()
 
     async def test_rejected_identity_is_not_saved_by_add_route(self):
-        self.result = {'error': 401, 'message': 'fixture rejected'}
+        self.result = {'error': 401, 'message': 'fixture rejected',
+                       'auth_failure': True, 'source': 'upstream'}
         user = SimpleNamespace(id=1, is_admin=True)
         db = MagicMock()
         token = 'fictional-route-credential'
@@ -198,7 +199,7 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             first = await self.start(api.check_token(api.TokenCheckIn(token=token), user, db))
             second = asyncio.create_task(api.add_account(api.AccountIn(label='fixture', token=token), user, db))
             checked, error = await self.finish(first, second, exceptions=True)
-        self.assertFalse(checked['valid'])
+        self.assertIs(checked['valid'], False)
         self.assertIsInstance(error, HTTPException)
         self.assertEqual(error.status_code, 400)
         self.assertEqual(len(self.calls), 1)

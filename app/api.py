@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from cryptography.fernet import Fernet
 
 from app.auth import current_user, hash_pw
-from app.discord_client import Discord
+from app.discord_client import Discord, is_credential_rejection
 from app.credentials import CredentialError, decrypt_credential
 from app.token_diagnostics import token_reference, trace_token
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
@@ -897,7 +897,7 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
         raise HTTPException(400, "Token kosong")
     result = await _account_identity(user.id, token, proxy, 'account_precheck')
     if "error" in result:
-        if result["error"] == 401:
+        if is_credential_rejection(result):
             return {"valid": False, "message": "Token tidak valid / sudah mati"}
         return {"valid": None, "message": "Validitas tidak dapat dikonfirmasi; pemeriksaan ditolak atau gagal."}
     return {"valid": True, "username": result.get("username", ""), "id": result.get("id", "")}
@@ -928,7 +928,7 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
         result = await _account_identity(user.id, token, proxy, 'account_add',
                                          trace_id=diagnostic_id)
         if "error" in result:
-            if result["error"] == 401:
+            if is_credential_rejection(result):
                 raise HTTPException(400, "Token ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token")
         if not user.is_admin:
@@ -1017,7 +1017,7 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
         result = await _account_identity(user.id, token, proxy, 'account_replace',
                                          account_id=aid)
         if "error" in result:
-            if result["error"] == 401:
+            if is_credential_rejection(result):
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token baru")
         acc.token_valid = True
@@ -2483,13 +2483,13 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
     code = result.get("error")
     valid = None
     changes = {}
-    if code == 401:
+    if is_credential_rejection(result):
         valid = False
     elif "error" not in result and result.get("id"):
         valid = True
         changes.update(discord_username=result.get("username") or acc.discord_username,
                        dc_id=str(result["id"]), dc_avatar=result.get("avatar") or "")
-    if valid is not None or code == 403:
+    if valid is not None:
         changes.update(token_valid=valid, token_checked_at=checked_at)
         # Discard a late check if the token changed or a newer check already finished.
         db.query(Account).filter(

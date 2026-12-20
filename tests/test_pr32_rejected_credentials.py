@@ -1,6 +1,7 @@
 import os
 import unittest
 from unittest.mock import AsyncMock, MagicMock
+from config import DISCORD_API
 
 os.environ.setdefault('DB_URL', 'sqlite://')
 os.environ.setdefault('JWT_SECRET', 'pr32-tests-only')
@@ -15,7 +16,8 @@ class RejectedCredentialTests(unittest.IsolatedAsyncioTestCase):
         _denied_credentials.clear()
 
     async def check_rejection(self, status):
-        response = MagicMock(status=status)
+        response = MagicMock(status=status, headers={'Content-Type':'application/json'}, url=DISCORD_API+'/users/@me')
+        response.text = AsyncMock(return_value='{"message":"401: Unauthorized","code":0}')
         context = MagicMock()
         context.__aenter__ = AsyncMock(return_value=response)
         context.__aexit__ = AsyncMock(return_value=False)
@@ -26,7 +28,7 @@ class RejectedCredentialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.me())['error'], status)
         self.assertEqual((await client.me())['error'], status)
         self.assertEqual(session.request.call_count, 1 if status == 401 else 2)
-        response.text.assert_not_called()
+        self.assertEqual(response.text.await_count, 1 if status == 401 else 2)
         other = Discord('fictional-different-credential')
         other.session = MagicMock()
         other.session.request.return_value = context
