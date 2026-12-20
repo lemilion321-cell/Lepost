@@ -11,7 +11,7 @@ from sqlalchemy import or_
 
 from app.credentials import CredentialError, decrypt_credential
 
-from app.discord_client import Discord
+from app.discord_client import Discord, is_access_blocked, is_credential_rejection
 from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy, ProxyConfigurationError
 
 
@@ -214,6 +214,8 @@ def _set_account_channel_cooldown(acc_id: int, ch_id: str, seconds: float):
 async def _channel_slowmode(dc: Discord, ch_id) -> float:
     """Slowmode asli channel dari Discord (detik). 0 kalau gagal dibaca."""
     res = await dc.get_channel(ch_id)
+    if is_access_blocked(res) or is_credential_rejection(res):
+        raise _DeliveryBlocked(res)
     if not isinstance(res, dict) or "error" in res:
         return 0.0
     try:
@@ -274,7 +276,9 @@ def _load_acc(acc_id):
         a = db.get(Account, acc_id)
         if not a or a.deleted_at is not None:
             return None
-        return {"label": a.label, "token": _dec_token(a.token_enc), "proxy": effective_account_proxy(db, a), "user": a.discord_username}
+        return {"id": a.id, "credential_version": a.token_enc,
+                "label": a.label, "token": _dec_token(a.token_enc),
+                "proxy": effective_account_proxy(db, a), "user": a.discord_username}
     finally:
         db.close()
 
@@ -321,25 +325,51 @@ def _posting_allowed(q_id: int) -> bool:
 
 
 _INVALID_TOKEN = "INVALID_TOKEN"  # sentinel return value dari _validate_token
+_ROUTE_BLOCKED = "ROUTE_BLOCKED"
 _SKIPPED = "SKIPPED"  # akun di-skip karena slowmode/cooldown, coba akun berikutnya
+
+
+class _DeliveryBlocked(Exception):
+    def __init__(self, result):
+        self.result = result
+
+
+def _record_credential_rejection(acc, result, checked_at):
+    if not is_credential_rejection(result) or not acc.get('id') or not acc.get('credential_version'):
+        return
+    try:
+        with SessionLocal() as db:
+            db.query(Account).filter(
+                Account.id == acc['id'], Account.token_enc == acc['credential_version'],
+                Account.deleted_at.is_(None),
+                or_(Account.token_checked_at.is_(None), Account.token_checked_at <= checked_at),
+            ).update({Account.token_valid: False, Account.token_checked_at: checked_at},
+                     synchronize_session=False)
+            db.commit()
+    except Exception:
+        # Persistence failure must not make a rejected credential usable again.
+        log.warning('Status penolakan kredensial tidak dapat disimpan.')
 
 
 async def _validate_token(acc: dict, qid: int):
     """Cek token masih valid sebelum mulai posting.
     Return True kalau OK, False kalau error sementara (network/429),
-    'INVALID_TOKEN' kalau token benar-benar tidak valid (401/403)."""
+    'INVALID_TOKEN' hanya untuk penolakan kredensial API Discord terkonfirmasi;
+    'ROUTE_BLOCKED' untuk menjeda query tanpa menonaktifkan akun."""
     try:
+        checked_at = utcnow()
         async with Discord(acc["token"], acc["proxy"]) as dc:
             res = await dc.me()
         if "error" in res:
             code = res.get("error")
             msg = res.get("message", "")
-            if code == 401:
-                _log(qid, "ERROR", f"[{acc['label']}] Token tidak valid (401). Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
+            if is_credential_rejection(res):
+                _record_credential_rejection(acc, res, checked_at)
+                _log(qid, "ERROR", f"[{acc['label']}] Autentikasi ditolak API Discord. Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
-            elif code == 403:
-                _log(qid, "ERROR", f"[{acc['label']}] Akses ditolak (403). Query dihentikan otomatis; validitas token belum terkonfirmasi.")
-                return _INVALID_TOKEN
+            elif is_access_blocked(res):
+                _log(qid, "ERROR", f"[{acc['label']}] Rute/akses diblokir ({code}). Query dijeda untuk ditinjau; status token tidak diubah.")
+                return _ROUTE_BLOCKED
             elif code == 429:
                 retry_after = res.get("retry_after") or ""
                 retry_msg = f"Coba lagi dalam {retry_after}s." if retry_after else "Coba lagi nanti."
@@ -382,8 +412,15 @@ async def _post_once(cfg: dict, turn: int) -> bool:
     chan = cfg["channel_name"] or cfg["channel_id"]
     log.info("Query %s: giliran %s (@%s) -> #%s", qid, acc["label"], acc["user"], chan)
 
+    checked_at = utcnow()
     async with Discord(acc["token"], acc["proxy"]) as dc:
-        slow = await _channel_slowmode(dc, cfg["channel_id"])
+        try:
+            slow = await _channel_slowmode(dc, cfg["channel_id"])
+        except _DeliveryBlocked as blocked:
+            if is_credential_rejection(blocked.result):
+                _record_credential_rejection(acc, blocked.result, checked_at)
+                return _INVALID_TOKEN
+            return _ROUTE_BLOCKED
         gap = max(slow + 2.0, MIN_DELAY_SEC)
 
         # Cek apakah akun ini masih cooldown di channel ini
@@ -420,9 +457,13 @@ async def _post_once(cfg: dict, turn: int) -> bool:
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
-        if code in (401, 403):
+        if is_credential_rejection(res):
+            _record_credential_rejection(acc, res, checked_at)
             _log(qid, "ERROR", f"[{acc['label']}] Autentikasi atau akses ditolak ({code}). Request dihentikan.")
             return _INVALID_TOKEN
+        elif is_access_blocked(res):
+            _log(qid, "ERROR", f"[{acc['label']}] Rute/akses diblokir ({code}). Query dijeda; token tidak ditandai invalid.")
+            return _ROUTE_BLOCKED
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], retry_after)
@@ -522,6 +563,8 @@ async def run_query_loop(q_id: int):
                 targets = cfg.get("targets", [])
                 if targets:
                     all_ok = True
+                    blocked_route = False
+                    validation_pending = False
                     checked = set()
                     for t in targets:
                         aid = t.get("account_id")
@@ -536,11 +579,14 @@ async def run_query_loop(q_id: int):
                         ok = await _validate_token(acc, q_id)
                         if ok == _INVALID_TOKEN:
                             all_ok = False
+                        elif ok == _ROUTE_BLOCKED:
+                            all_ok = False
+                            blocked_route = True
                         elif not ok:
-                            # Error sementara (network/429) bukan alasan menghentikan query
-                            _log(q_id, "INFO", f"[{acc['label']}] Validasi token gagal sementara. Query tetap jalan, dicoba lagi di giliran berikutnya.")
+                            validation_pending = True
+                            _log(q_id, "INFO", f"[{acc['label']}] Validasi belum berhasil. Pengiriman ditunda sampai giliran validasi berikutnya.")
                     if not all_ok:
-                        # Stop query hanya kalau token benar-benar invalid (401/403)
+                        # Pause rejected access without turning it into credential failure.
                         db = SessionLocal()
                         try:
                             q = db.get(Query, q_id)
@@ -549,9 +595,14 @@ async def run_query_loop(q_id: int):
                                 db.commit()
                         finally:
                             db.close()
-                        _log(q_id, "INFO", "Query dihentikan otomatis karena ada token tidak valid.")
+                        _log(q_id, "INFO", "Query dijeda karena rute/akses diblokir; akun tidak dinonaktifkan. Tinjau sebelum memulai lagi."
+                             if blocked_route else "Query dihentikan karena validasi akun tidak berhasil.")
                         _mark_worker(q_id, "stopped")
                         return
+                    if validation_pending:
+                        # Keep the normal schedule; never post on an unconfirmed check.
+                        await asyncio.sleep(max(float(cfg['delay_sec']), MIN_DELAY_SEC))
+                        continue
                 # Set validated=True SETELAH validasi selesai tanpa exception
                 validated = True
 
@@ -611,7 +662,7 @@ async def run_query_loop(q_id: int):
 
                 attempted = await _post_once(cfg, cur_turn)
 
-                if attempted and attempted != _INVALID_TOKEN:
+                if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
                     async with lock:
                         # Pastikan turn belum berubah saat kita dapat lock
                         if _global_turn.get(owner_id, 0) == cur_turn:
@@ -627,7 +678,7 @@ async def run_query_loop(q_id: int):
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
 
-            if attempted == _INVALID_TOKEN:
+            if attempted in (_INVALID_TOKEN, _ROUTE_BLOCKED):
                 db = SessionLocal()
                 try:
                     q = db.get(Query, q_id)
@@ -636,7 +687,8 @@ async def run_query_loop(q_id: int):
                         db.commit()
                 finally:
                     db.close()
-                _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
+                _log(q_id, "INFO", "Query dijeda karena rute/akses diblokir; status token tidak diubah. Tinjau sebelum memulai lagi."
+                     if attempted == _ROUTE_BLOCKED else "Query dihentikan otomatis karena token tidak valid.")
                 _mark_worker(q_id, "stopped")
                 return
             _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)

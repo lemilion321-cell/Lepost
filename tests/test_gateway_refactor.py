@@ -10,6 +10,7 @@ os.environ['DB_URL'] = 'sqlite://'
 os.environ['JWT_SECRET'] = 'refactor-tests-only'
 os.environ['TOKEN_ENC_SECRET'] = 'refactor-tests-only'
 
+from config import DISCORD_API
 from app import discord_client as dc
 from app import worker
 from app.models import (Account, Base, ProxyConfigurationError, SessionLocal, User,
@@ -22,12 +23,13 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
         dc._gateway_terminal.clear()
 
     async def result(self, client, status, path='/users/@me'):
-        response = MagicMock(status=status)
-        response.text = AsyncMock(return_value='{"id":"12345"}')
+        response = MagicMock(status=status,headers={'Content-Type':'application/json'},url=DISCORD_API+path)
+        response.text = AsyncMock(return_value='{"id":"12345","message":"401: Unauthorized","code":0}')
         context = MagicMock()
         context.__aenter__ = AsyncMock(return_value=response)
         context.__aexit__ = AsyncMock(return_value=False)
-        client.session = Mock()
+        if client.session is None:
+            client.session = Mock()
         client.session.request.return_value = context
         result = await client._req('GET', path)
         return result
