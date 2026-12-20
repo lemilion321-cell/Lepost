@@ -71,6 +71,7 @@ from app.api import (
     update_query,
     QueryPatch,
     validate_account,
+    _enc_token,
 )
 from app.worker import _forget_worker, _mark_scheduler, _mark_worker, _scheduler_runtime, _worker_runtime_lock
 
@@ -298,12 +299,24 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(rows[0]["token_valid"])
 
 
+    async def test_failed_decryption_does_not_transmit_credential(self):
+        user = self.make_user("decryption-failure")
+        account = Account(owner_id=user.id, label="unreadable", token_enc="test-corrupt-value")
+        self.db.add(account)
+        self.db.commit()
+        with patch("app.api.Discord") as discord:
+            with self.assertRaises(HTTPException) as error:
+                await validate_account(account.id, user=user, db=self.db)
+            discord.assert_not_called()
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(account.token_enc, "test-corrupt-value")
+
     async def test_discord_rate_limit_keeps_token_validity_unknown(self):
         user = self.make_user("rate-limited-token")
         account = Account(
             owner_id=user.id,
             label="rate-limited",
-            token_enc="legacy-plaintext-token",
+            token_enc=_enc_token("test-only-credential"),
         )
         self.db.add(account)
         self.db.commit()
@@ -329,7 +342,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
         account = Account(
             owner_id=user.id,
             label="invalid",
-            token_enc="legacy-plaintext-token",
+            token_enc=_enc_token("test-only-credential"),
         )
         self.db.add(account)
         self.db.commit()
@@ -342,7 +355,7 @@ class ApiEntitlementAndTenantTests(unittest.IsolatedAsyncioTestCase):
                 return False
 
             async def me(self):
-                return {"error": 401, "message": "unauthorized"}
+                return {"error": 401, "message": "unauthorized", "auth_failure": True, "source": "upstream"}
 
         with patch("app.api.Discord", return_value=FakeDiscord()):
             result = await validate_account(account.id, user=user, db=self.db)

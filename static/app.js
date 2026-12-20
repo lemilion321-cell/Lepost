@@ -178,6 +178,9 @@ async function api(path, opts = {}) {
       let msg = 'Terjadi kesalahan di server.';
       if (typeof data.detail === 'string') msg = data.detail;
       else if (Array.isArray(data.detail)) msg = data.detail.map(d => (d.loc ? d.loc.slice(1).join('.') + ': ' : '') + d.msg).join('; ');
+      if (/^\/(?:fetch\/(?:guilds|channels)\/|accounts\/\d+\/(?:presence|sync-profile)(?:$|\?))/.test(path)) {
+        await refreshAccountStatusView();
+      }
       throw new Error(msg);
     }
     return data;
@@ -1062,7 +1065,6 @@ async function viewUserLogs(id, name) {
       </div>`;
       document.body.appendChild(overlay);
       overlay.querySelector('#user-logs-close').addEventListener('click', () => closeDialog('dlg-user-logs'));
-      overlay.addEventListener('click', e => { if (e.target === overlay) closeDialog('dlg-user-logs'); });
     }
     overlay.querySelector('#user-logs-title').textContent = `Log: ${name}`;
     const body = overlay.querySelector('#user-logs-body');
@@ -1167,17 +1169,18 @@ function openDialog(id, opener) {
     refreshPostAccountPicker();
   }
   document.body.classList.add('lock');
-  (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus();
+  (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus({preventScroll: true});
 }
 function closeDialog(id) {
   const d = $(id); if (!d || d.hidden) return;
+  if (id === 'dlg-add-acc') cancelTokenCheck();
   d.hidden = true;
   d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   if (!topOverlay()) document.body.classList.remove('lock');
   if (id === 'dlg-post') resetPostForm();
   if (id === 'dlg-bypass') resetBypassForm();
   const back = state.openers[id];
-  try { if (back && back.isConnected) back.focus(); } catch { /* ignore */ }
+  try { if (back && back.isConnected) back.focus({preventScroll: true}); } catch { /* ignore */ }
 }
 function topOverlay() {
   const open = document.querySelectorAll('.overlay:not([hidden]), .dialog-overlay:not([hidden])');
@@ -1195,11 +1198,29 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); top._cancel ? top._cancel() : closeDialog(top.id); }
   if (e.key === 'Tab') trapFocus(e, top);
 });
-document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('pointerdown', e => {
-    if (e.target !== o) return;
-    o._cancel ? o._cancel() : closeDialog(o.id);
-  });
+let backdropPress = null;
+document.addEventListener('pointerdown', event => {
+  backdropPress = null;
+  const overlay = event.target;
+  // Touch users close dialogs explicitly, so swipes and keyboard dismissal stay safe.
+  if (event.pointerType === 'touch' || matchMedia('(pointer: coarse)').matches || event.button !== 0) return;
+  if (!(overlay instanceof Element) || !overlay.matches('.overlay, .dialog-overlay') || topOverlay() !== overlay) return;
+  backdropPress = {overlay, pointerId: event.pointerId, x: event.clientX, y: event.clientY};
+});
+document.addEventListener('pointermove', event => {
+  if (backdropPress && backdropPress.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - backdropPress.x, event.clientY - backdropPress.y) > 8) {
+    backdropPress = null;
+  }
+});
+document.addEventListener('pointercancel', () => { backdropPress = null; });
+document.addEventListener('pointerup', event => {
+  const press = backdropPress;
+  backdropPress = null;
+  if (!press || press.pointerId !== event.pointerId || event.target !== press.overlay ||
+      topOverlay() !== press.overlay ||
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) return;
+  press.overlay._cancel ? press.overlay._cancel() : closeDialog(press.overlay.id);
 });
 
 /* ───────── routing ───────── */
@@ -1734,15 +1755,13 @@ function setupAccountSearch() {
   });
 }
 
+let accountLoadSequence = 0;
 async function loadAccounts() {
+  const request = ++accountLoadSequence;
   try {
     const previousCount = state.accounts.length;
     const accounts = await api('/accounts');
-    for (const account of accounts) {
-      if (pendingTokenStatuses?.has(account.id)) {
-        account.token_valid = pendingTokenStatuses.get(account.id);
-      }
-    }
+    if (request !== accountLoadSequence) return false;
     state.accounts = accounts;
     const firstLoad = !state.loaded.accounts;
     state.loaded.accounts = true;
@@ -1758,13 +1777,33 @@ async function loadAccounts() {
     renderBypassAccounts();
     clearBg('accounts');
     
-    // Auto-validate accounts di background (silent, tidak render saat validating)
-    validateAccountsInBackground();
+    // Auto-validate background dimatikan: cek token berulang ke Discord tanpa proxy
+    // memicu force-logout sesi asli + token invalid (lihat insiden 19 Des 2026).
+    // validateAccountsInBackground();
     return true;
   } catch (e) {
+    if (request !== accountLoadSequence) return false;
     reportBg('accounts', 'Akun belum bisa dimuat: ' + e.message);
     return false;
   }
+}
+
+async function refreshAccountStatusView() {
+  // Only reads Lepost's stored observations; never calls Discord validation.
+  if (await loadAccounts()) renderAccountList(true);
+}
+
+function accountTokenBadge(account, now = Date.now()) {
+  const title = 'Hasil pemeriksaan terakhir, bukan status sesi langsung';
+  if (account.token_valid === false) {
+    return {className: 'badge badge-danger', label: 'TOKEN INVALID', title};
+  }
+  const checkedAt = Date.parse(account.token_checked_at);
+  const age = now - checkedAt;
+  if (account.token_valid === true && Number.isFinite(checkedAt) && age >= 0 && age < 300000) {
+    return {className: 'badge badge-ok', label: 'TERAKHIR VALID', title};
+  }
+  return {className: 'badge', label: 'BELUM TERVERIFIKASI', title};
 }
 
 let pendingTokenStatuses = null;
@@ -1794,6 +1833,32 @@ async function validateAccountsInBackground() {
   if (await loadAccounts() && currentRoute() === 'accounts') renderAccountList();
 }
 
+let accountGestureId = null;
+let accountRenderDelay = null;
+let accountRenderPending = false;
+let accountRenderForce = false;
+document.addEventListener('pointerdown', event => {
+  if (!(event.target instanceof Element) || !event.target.closest('#acc-list')) return;
+  accountGestureId = event.pointerId;
+  clearTimeout(accountRenderDelay);
+  accountRenderDelay = null;
+}, true);
+function finishAccountGesture(event) {
+  if (accountGestureId === null || (event && event.pointerId !== accountGestureId)) return;
+  accountGestureId = null;
+  // Let the same gesture's click finish before replacing any action buttons.
+  accountRenderDelay = setTimeout(() => {
+    accountRenderDelay = null;
+    if (!accountRenderPending) return;
+    const force = accountRenderForce;
+    accountRenderPending = accountRenderForce = false;
+    renderAccountList(force);
+  }, 350);
+}
+document.addEventListener('pointerup', finishAccountGesture, true);
+document.addEventListener('pointercancel', finishAccountGesture, true);
+window.addEventListener('blur', () => finishAccountGesture());
+
 const statusBadge = (a) => {
   const s = a.discord_status || 'online';
   const colors = {online:'#23a55a',idle:'#f0b232',dnd:'#f23f43',invisible:'#80848e'};
@@ -1805,13 +1870,19 @@ const statusBadge = (a) => {
 function renderAccountList(force = false) {
   const box = $('acc-list');
   if (!box) return;
+  if (accountGestureId !== null || accountRenderDelay !== null) {
+    accountRenderPending = true;
+    accountRenderForce ||= force;
+    return;
+  }
+  const previousScrollTop = box.scrollTop;
   if (!state.accounts.length) {
     box.innerHTML = emptyBlock('Belum ada akun', 'Tambahkan akun pertama supaya bisa dipilih saat membuat jadwal.', 'add-account', 'Tambah Akun', emptyBrandLogo);
     state.sig['accounts'] = '';
     filterAccountCards();
     return;
   }
-  if (!force && !changed('accounts', state.accounts)) return;
+  if (!force && !changed('accounts', state.accounts.map(a => ({...a, token_badge: accountTokenBadge(a).label})))) return;
   box.innerHTML = state.accounts.map(a => {
     const avatarUrl = a.dc_id && a.dc_avatar
       ? `https://cdn.discordapp.com/avatars/${a.dc_id}/${a.dc_avatar}.png?size=64`
@@ -1825,15 +1896,9 @@ function renderAccountList(force = false) {
     const statusLabels = {online:'Online',idle:'Idle',dnd:'DND',invisible:'Invisible'};
     const s = a.discord_status || 'online';
     
-    // Token status badge
-    let tokenBadge = '';
-    if (a.token_valid === true) {
-      tokenBadge = '<span class="badge badge-ok" title="Hasil pemeriksaan terakhir">TOKEN VALID</span>';
-    } else if (a.token_valid === false) {
-      tokenBadge = '<span class="badge badge-danger" title="Hasil pemeriksaan terakhir">TOKEN INVALID</span>';
-    }
-    if (!tokenBadge) tokenBadge = '<span class="badge">Belum terverifikasi</span>';
-    
+    const badge = accountTokenBadge(a);
+    const tokenBadge = `<span class="${badge.className}" title="${badge.title}">${badge.label}</span>`;
+
     return `
     <div class="acc-card" data-account-search="${esc(`${a.label} ${a.discord_username || a.dc_user || ''}`.toLocaleLowerCase())}" style="position:relative">
       <button type="button" class="btn btn-icon btn-sm" style="position:absolute;top:8px;right:8px;border:1px solid rgba(255,255,255,0.15);border-radius:6px;z-index:10" data-act="edit-label" data-id="${a.id}" data-label="${esc(a.label)}" aria-label="Edit nama ${esc(a.label)}">
@@ -1864,6 +1929,7 @@ function renderAccountList(force = false) {
     </div>`;
   }).join('');
   filterAccountCards();
+  box.scrollTop = previousScrollTop;
 }
 
 function renderBypassAccounts() {
@@ -1959,33 +2025,57 @@ function openAccounts(opener) {
 }
 
 let _tokenCheckTimer = null;
-function setupTokenCheck() {
-  const inp = $('acc-token');
+let _tokenCheckGeneration = 0;
+function cancelTokenCheck() {
+  clearTimeout(_tokenCheckTimer);
+  _tokenCheckTimer = null;
+  _tokenCheckGeneration += 1;
   const status = $('acc-token-status');
-  if (!inp || !status) return;
-  inp.addEventListener('input', () => {
-    clearTimeout(_tokenCheckTimer);
-    const token = inp.value.trim();
-    if (!token || token.length < 20) { status.textContent = ''; return; }
+  if (status) status.textContent = '';
+}
+
+function setupTokenCheck() {
+  const input = $('acc-token');
+  const status = $('acc-token-status');
+  if (!input || !status) return;
+  const scheduleCheck = () => {
+    cancelTokenCheck();
+    const token = input.value.trim();
+    const proxy = $('acc-proxy')?.value.trim() || '';
+    if (token.length < 20 || $('dlg-add-acc')?.hidden) return;
+    const generation = _tokenCheckGeneration;
+    const isCurrent = () => generation === _tokenCheckGeneration &&
+      !$('dlg-add-acc')?.hidden && input.value.trim() === token &&
+      ($('acc-proxy')?.value.trim() || '') === proxy;
     status.style.color = 'var(--muted)';
     status.textContent = 'Mengecek token...';
     _tokenCheckTimer = setTimeout(async () => {
+      _tokenCheckTimer = null;
+      if (!isCurrent()) return;
       try {
-        const proxy = $('acc-proxy')?.value.trim() || '';
-        const res = await api('/accounts/check-token', { method: 'POST', body: JSON.stringify({ token, proxy }) });
-        if (res.valid) {
+        const result = await api('/accounts/check-token', {
+          method: 'POST', body: JSON.stringify({token, proxy}),
+        });
+        if (!isCurrent()) return;
+        if (result.valid === true) {
           status.style.color = 'var(--go)';
-          status.textContent = `✓ Valid — @${res.username}`;
-        } else {
+          status.textContent = `✓ Valid — @${result.username || ''}`;
+        } else if (result.valid === false) {
           status.style.color = 'var(--stop)';
-          status.textContent = `✗ ${res.message}`;
+          status.textContent = `✗ ${result.message || 'Token tidak valid'}`;
+        } else {
+          status.style.color = 'var(--muted)';
+          status.textContent = result.message || 'Validitas token belum terkonfirmasi.';
         }
-      } catch (e) {
-        status.style.color = 'var(--stop)';
-        status.textContent = `✗ ${e.message}`;
+      } catch (error) {
+        if (!isCurrent()) return;
+        status.style.color = 'var(--muted)';
+        status.textContent = `Pemeriksaan gagal: ${error.message}`;
       }
     }, 800);
-  });
+  };
+  // Disabled auto check-token on paste/input to prevent double Discord API calls
+  $('form-acc-dlg')?.addEventListener('reset', cancelTokenCheck);
 }
 
 async function submitAccount(e) {
@@ -1994,6 +2084,7 @@ async function submitAccount(e) {
   const token = $('acc-token')?.value.trim() || '';
   const proxy = $('acc-proxy')?.value.trim() || '';
   if (!label || !token) return toast('Nama akun dan token wajib diisi.', true);
+  cancelTokenCheck();
   const btn = e.submitter || e.target.querySelector('[type=submit]');
   setBusy(btn, true);
   try {
@@ -2020,6 +2111,7 @@ function resetChannels(mode) {
 }
 
 async function loadGuilds(accId, mode, keepChannel = false) {
+  document.querySelectorAll('.err-box, .alert-error, [id$="-err"]').forEach(el => { el.textContent = ''; el.hidden = true; });
   const sel = $(`${mode}-guild`);
   if (!sel) return [];
   const req = ++state.reqId[mode];
@@ -3073,7 +3165,7 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ───────── Status Discord ───────── */
 function openStatusDialog(acc) {
   $('status-acc-id').value = acc.id;
-  $('dlg-status-sub').textContent = 'Status untuk ' + acc.label + '. Perubahan diterapkan ke akun Discord ini.';
+  $('dlg-status-sub').textContent = 'Pengaturan status untuk ' + acc.label + '.';
   document.querySelectorAll('#status-seg [data-s]').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.s === (acc.discord_status || 'online')));
   });
@@ -3094,14 +3186,17 @@ document.addEventListener('click', e => {
 let _statusLastSave = 0;
 const STATUS_COOLDOWN_MS = 5000; // 5 detik cooldown
 $('btn-save-status') && ($('btn-save-status').onclick = async () => {
+  const keepOnline = $('status-keep-online').checked;
   const now = Date.now();
   const sisa = STATUS_COOLDOWN_MS - (now - _statusLastSave);
-  if (sisa > 0) {
+  if (keepOnline && sisa > 0) {
     toast(`Tunggu ${Math.ceil(sisa/1000)} detik sebelum mengubah status lagi (menghindari rate limit Discord).`, true);
     return;
   }
   const aid = $('status-acc-id').value;
   const status = document.querySelector('#status-seg [aria-pressed="true"]')?.dataset.s || 'online';
+  const customText = $('status-text').value.trim();
+  const customEmoji = $('status-emoji').value.trim();
   const btn = $('btn-save-status');
   setBusy(btn, true);
   try {
@@ -3109,22 +3204,32 @@ $('btn-save-status') && ($('btn-save-status').onclick = async () => {
       method: 'PATCH',
       body: JSON.stringify({
         discord_status: status,
-        discord_custom_text: $('status-text').value.trim(),
-        discord_custom_emoji: $('status-emoji').value.trim(),
-        keep_online: $('status-keep-online').checked ? 1 : 0,
+        discord_custom_text: customText,
+        discord_custom_emoji: customEmoji,
+        keep_online: keepOnline ? 1 : 0,
       })
     });
       const accIdx = state.accounts.findIndex(a => String(a.id) === String(aid));
-      if (accIdx !== -1) Object.assign(state.accounts[accIdx], {discord_status: status, discord_custom_text: $('status-text').value.trim(), discord_custom_emoji: $('status-emoji').value.trim(), keep_online: $('status-keep-online').checked ? 1 : 0});
-    _statusLastSave = Date.now();
+      if (accIdx !== -1) Object.assign(state.accounts[accIdx], {discord_status: status, discord_custom_text: customText, discord_custom_emoji: customEmoji, keep_online: keepOnline ? 1 : 0});
+    if (keepOnline) _statusLastSave = Date.now();
     renderAccountList();
-    toast('Status disimpan.');
+    toast(keepOnline ? 'Status disimpan.' : '24/7 dimatikan. Setelan lokal disimpan; status Discord tidak diubah.');
     closeDialog('dlg-status');
   } catch (err) {
     toast(err.message, true);
   } finally {
     setBusy(btn, false);
   }
+});
+
+$('btn-reset-status')?.addEventListener('click', () => {
+  document.querySelectorAll('#status-seg [data-s]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.s === 'online'));
+  });
+  $('status-text').value = '';
+  $('status-emoji').value = '';
+  $('status-keep-online').checked = false;
+  $('btn-save-status').click();
 });
 
 /* ───────── Bulk Webhook ───────── */

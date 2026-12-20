@@ -12,8 +12,8 @@ from app.api import router, _ensure_extra_tables, UserBroadcast
 from app.auto_reply import router as auto_reply_router, auto_reply_manager
 from app.discord_oauth import router as discord_oauth_router
 from app.models import init_db, SessionLocal, User, Query, Log, UserLicense, LoginAttempt, utcnow, Account, effective_account_proxy
-from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions
-from config import BASE_DIR, TOKEN_ENC_KEY
+from app.worker import run_query_loop, start_all_gateways, sync_gateway_rpc_permissions, stop_all_gateways
+from config import BASE_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("autopost")
@@ -150,6 +150,40 @@ async def manager_loop(app: FastAPI):
         await asyncio.sleep(5)
 
 
+async def backfill_account_profiles():
+    """Fill missing profile data without holding startup or a DB session open."""
+    from app.discord_client import Discord
+    from app.api import _dec_token
+    with SessionLocal() as db:
+        accounts = [
+            (account.id, account.token_enc, effective_account_proxy(db, account))
+            for account in db.query(Account).filter(
+                Account.deleted_at.is_(None),
+                (Account.dc_id.is_(None)) | (Account.dc_id == "")
+            ).all()
+        ]
+    for account_id, encrypted, proxy in accounts:
+        try:
+            async with Discord(_dec_token(encrypted), proxy) as client:
+                result = await client.me()
+            if not result.get("id"):
+                continue
+            with SessionLocal() as db:
+                db.query(Account).filter(
+                    Account.id == account_id,
+                    Account.deleted_at.is_(None),
+                    Account.token_enc == encrypted,
+                    (Account.dc_id.is_(None)) | (Account.dc_id == "")
+                ).update({
+                    Account.dc_id: str(result["id"]),
+                    Account.dc_avatar: result.get("avatar") or "",
+                    Account.discord_username: result.get("username") or "",
+                }, synchronize_session=False)
+                db.commit()
+        except Exception:
+            log.warning("Backfill profile failed for account %s", account_id)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -224,67 +258,37 @@ async def lifespan(app: FastAPI):
         except Exception as _e:
             log.warning("Migrasi ChannelState error (mungkin sudah di-migrate): %s", _e)
             _conn.rollback()
-    # Backfill dc_id + dc_avatar untuk akun lama
+    # Audit encryption without rewriting credentials or contacting Discord.
     try:
-        from app.models import SessionLocal as _SL, Account
-        from app.discord_client import Discord
-        from app.api import _dec_token as _dec
-        _db = _SL()
-        _accs = _db.query(Account).filter(Account.deleted_at.is_(None), (Account.dc_id == None) | (Account.dc_id == "")).all()
-        for _a in _accs:
-            try:
-                _tok = _dec(_a.token_enc)
-                async with Discord(_tok, effective_account_proxy(_db, _a)) as _dc:
-                    _r = await _dc.me()
-                if "id" in _r:
-                    _a.dc_id = str(_r["id"])
-                    _a.dc_avatar = _r.get("avatar", "") or ""
-                    _a.discord_username = _r.get("username", _a.discord_username)
-            except Exception as _e:
-                log.warning("Backfill avatar acc %s: %s", _a.id, _e)
-        _db.commit()
-        _db.close()
-        log.info("Backfill avatar selesai untuk %d akun", len(_accs))
-    except Exception as _e:
-        log.warning("Backfill avatar error: %s", _e)
-    
-    # Auto re-encrypt plaintext tokens
-    try:
-        from cryptography.fernet import Fernet
-        _fernet = Fernet(TOKEN_ENC_KEY)
-        _db = SessionLocal()
-        _accs = _db.query(Account).filter(Account.deleted_at.is_(None)).all()
-        _plaintext_count = 0
-        for _a in _accs:
-            try:
-                # Coba decrypt, kalau gagal berarti plaintext
-                _fernet.decrypt(_a.token_enc.encode()).decode()
-            except Exception:
-                # Token plaintext, re-encrypt
-                _a.token_enc = _fernet.encrypt(_a.token_enc.encode()).decode()
-                _plaintext_count += 1
-        if _plaintext_count > 0:
-            _db.commit()
-            log.info("🔐 Auto re-encrypted %d plaintext tokens", _plaintext_count)
-        else:
-            log.info("✅ Semua token sudah encrypted")
-        _db.close()
-    except Exception as _e:
-        log.warning("Auto re-encrypt tokens error: %s", _e)
-    
+        from app.credentials import CredentialError, decrypt_credential
+        with SessionLocal() as db:
+            unreadable = 0
+            for account in db.query(Account).filter(Account.deleted_at.is_(None)).all():
+                try:
+                    decrypt_credential(account.token_enc)
+                except CredentialError:
+                    unreadable += 1
+            if unreadable:
+                log.warning("%s kredensial tidak dapat dibaca; data asli dipertahankan.", unreadable)
+    except Exception:
+        log.warning("Pemeriksaan dekripsi gagal.")
+
+    profile_task = asyncio.create_task(backfill_account_profiles())
     await start_all_gateways()
     reply_task = asyncio.create_task(auto_reply_manager())
     rpc_permission_task = asyncio.create_task(sync_gateway_rpc_permissions())
     try:
         yield
     finally:
+        profile_task.cancel()
         reply_task.cancel()
         rpc_permission_task.cancel()
         m_task.cancel()
         n_task.cancel()
         for t in app.state.tasks.values():
             t.cancel()
-        await asyncio.gather(reply_task, rpc_permission_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
+        await asyncio.gather(profile_task, reply_task, rpc_permission_task, m_task, n_task, *app.state.tasks.values(), return_exceptions=True)
+        await stop_all_gateways()
 
 
 app = FastAPI(lifespan=lifespan)
