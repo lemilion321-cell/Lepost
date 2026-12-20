@@ -153,7 +153,7 @@ class StatusAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         client=MagicMock();client.__aenter__=AsyncMock(return_value=client);client.__aexit__=AsyncMock(return_value=False);client.me=AsyncMock(return_value=result)
         return client
     async def test_api_blocks_and_cached_results_do_not_change_stored_validity(self):
-        for result in [BLOCK,{'error':403},{'error':'AUTH_UNCONFIRMED','http_status':401},{'error':401,'source':'cache','auth_failure':False}]:
+        for result in [BLOCK,{'error':403},{'error':401,'source':'cache','auth_failure':False}]:
             with patch.object(api,'Discord',return_value=self.client(result)):
                 response=await api.validate_account(self.account.id,self.owner,self.db)
             self.assertIsNone(response['token_valid'])
@@ -174,10 +174,60 @@ class StatusAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             result=await worker._validate_token(snapshot,1)
         self.assertEqual(result,worker._ROUTE_BLOCKED)
         self.db.refresh(self.account)
-        self.assertTrue(self.account.token_valid)
-        self.assertEqual(self.account.token_checked_at,self.original_checked)
+        self.assertIsNone(self.account.token_valid)
+        self.assertGreater(self.account.token_checked_at,self.original_checked)
         self.assertEqual(self.account.token_enc,self.original_cipher)
         self.assertEqual(client.me.await_count,2)  # one call per explicit operation
+
+    async def test_fetch_failures_update_only_auth_status_without_an_extra_request(self):
+        from fastapi import HTTPException
+        from app.discord_client import _classify_http_error
+        unknown = _classify_http_error(401, {'Content-Type':'application/json'},
+            '{"message":"Unauthorized","code":0}', DISCORD_API+'/users/@me/guilds')
+        for operation, method, arguments in [
+            (api.fetch_guilds, 'get_guilds', (self.account.id,)),
+            (api.fetch_channels, 'get_channels', (self.account.id, '12345')),
+            (api.sync_account_profile, 'me', (self.account.id,)),
+        ]:
+            for result, expected in [(AUTH, False), (unknown, None), (BLOCK, True), ({'error':403}, True)]:
+                self.account.token_valid=True
+                self.account.token_checked_at=self.original_checked
+                self.db.commit()
+                client=self.client(result)
+                setattr(client, method, AsyncMock(return_value=result))
+                with patch.object(api, 'Discord', return_value=client):
+                    with self.assertRaises(HTTPException):
+                        await operation(*arguments, self.owner, self.db)
+                getattr(client, method).assert_awaited_once()
+                self.db.refresh(self.account)
+                self.assertIs(self.account.token_valid, expected)
+                self.assertEqual(self.account.token_enc, self.original_cipher)
+                self.assertEqual(self.account.label, 'fixture')
+                self.assertFalse(self.account.keep_online)
+
+    async def test_unknown_failure_cannot_overwrite_replaced_token_or_newer_observation(self):
+        from app.account_status import record_auth_observation
+        unknown={'error':'AUTH_UNCONFIRMED','http_status':401}
+        started=utcnow()
+        self.account.token_checked_at=started+timedelta(seconds=1)
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher, unknown, started))
+        self.account.token_enc=api._enc_token('fictional-new-token')
+        self.account.token_checked_at=self.original_checked
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher, unknown, started))
+        self.db.refresh(self.account)
+        self.assertTrue(self.account.token_valid)
+
+    async def test_unconfirmed_failure_cannot_clear_a_confirmed_rejection(self):
+        from app.account_status import record_auth_observation
+        self.account.token_valid=False
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher,
+            {'error':'AUTH_UNCONFIRMED','http_status':401}, utcnow()))
+        self.db.refresh(self.account)
+        self.assertFalse(self.account.token_valid)
+        self.assertEqual(self.account.token_checked_at, self.original_checked)
 
     async def test_api_genuine_authentication_rejection_marks_invalid(self):
         with patch.object(api,'Discord',return_value=self.client(dict(AUTH))):

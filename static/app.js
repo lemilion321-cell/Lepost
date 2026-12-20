@@ -178,6 +178,9 @@ async function api(path, opts = {}) {
       let msg = 'Terjadi kesalahan di server.';
       if (typeof data.detail === 'string') msg = data.detail;
       else if (Array.isArray(data.detail)) msg = data.detail.map(d => (d.loc ? d.loc.slice(1).join('.') + ': ' : '') + d.msg).join('; ');
+      if (/^\/(?:fetch\/(?:guilds|channels)\/|accounts\/\d+\/(?:presence|sync-profile)(?:$|\?))/.test(path)) {
+        await refreshAccountStatusView();
+      }
       throw new Error(msg);
     }
     return data;
@@ -1752,15 +1755,13 @@ function setupAccountSearch() {
   });
 }
 
+let accountLoadSequence = 0;
 async function loadAccounts() {
+  const request = ++accountLoadSequence;
   try {
     const previousCount = state.accounts.length;
     const accounts = await api('/accounts');
-    for (const account of accounts) {
-      if (pendingTokenStatuses?.has(account.id)) {
-        account.token_valid = pendingTokenStatuses.get(account.id);
-      }
-    }
+    if (request !== accountLoadSequence) return false;
     state.accounts = accounts;
     const firstLoad = !state.loaded.accounts;
     state.loaded.accounts = true;
@@ -1781,9 +1782,28 @@ async function loadAccounts() {
     // validateAccountsInBackground();
     return true;
   } catch (e) {
+    if (request !== accountLoadSequence) return false;
     reportBg('accounts', 'Akun belum bisa dimuat: ' + e.message);
     return false;
   }
+}
+
+async function refreshAccountStatusView() {
+  // Only reads Lepost's stored observations; never calls Discord validation.
+  if (await loadAccounts()) renderAccountList(true);
+}
+
+function accountTokenBadge(account, now = Date.now()) {
+  const title = 'Hasil pemeriksaan terakhir, bukan status sesi langsung';
+  if (account.token_valid === false) {
+    return {className: 'badge badge-danger', label: 'TOKEN INVALID', title};
+  }
+  const checkedAt = Date.parse(account.token_checked_at);
+  const age = now - checkedAt;
+  if (account.token_valid === true && Number.isFinite(checkedAt) && age >= 0 && age < 300000) {
+    return {className: 'badge badge-ok', label: 'TERAKHIR VALID', title};
+  }
+  return {className: 'badge', label: 'BELUM TERVERIFIKASI', title};
 }
 
 let pendingTokenStatuses = null;
@@ -1862,7 +1882,7 @@ function renderAccountList(force = false) {
     filterAccountCards();
     return;
   }
-  if (!force && !changed('accounts', state.accounts)) return;
+  if (!force && !changed('accounts', state.accounts.map(a => ({...a, token_badge: accountTokenBadge(a).label})))) return;
   box.innerHTML = state.accounts.map(a => {
     const avatarUrl = a.dc_id && a.dc_avatar
       ? `https://cdn.discordapp.com/avatars/${a.dc_id}/${a.dc_avatar}.png?size=64`
@@ -1876,15 +1896,9 @@ function renderAccountList(force = false) {
     const statusLabels = {online:'Online',idle:'Idle',dnd:'DND',invisible:'Invisible'};
     const s = a.discord_status || 'online';
     
-    // Token status badge
-    let tokenBadge = '';
-    if (a.token_valid === true) {
-      tokenBadge = '<span class="badge badge-ok" title="Hasil pemeriksaan terakhir">TOKEN VALID</span>';
-    } else if (a.token_valid === false) {
-      tokenBadge = '<span class="badge badge-danger" title="Hasil pemeriksaan terakhir">TOKEN INVALID</span>';
-    }
-    if (!tokenBadge) tokenBadge = '<span class="badge">Belum terverifikasi</span>';
-    
+    const badge = accountTokenBadge(a);
+    const tokenBadge = `<span class="${badge.className}" title="${badge.title}">${badge.label}</span>`;
+
     return `
     <div class="acc-card" data-account-search="${esc(`${a.label} ${a.discord_username || a.dc_user || ''}`.toLocaleLowerCase())}" style="position:relative">
       <button type="button" class="btn btn-icon btn-sm" style="position:absolute;top:8px;right:8px;border:1px solid rgba(255,255,255,0.15);border-radius:6px;z-index:10" data-act="edit-label" data-id="${a.id}" data-label="${esc(a.label)}" aria-label="Edit nama ${esc(a.label)}">

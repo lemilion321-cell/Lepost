@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import aiohttp
 from sqlalchemy import or_
 
+from app.account_status import record_auth_observation
 from app.credentials import CredentialError, decrypt_credential
 
 from app.discord_client import Discord, is_access_blocked, is_credential_rejection
@@ -335,17 +336,11 @@ class _DeliveryBlocked(Exception):
 
 
 def _record_credential_rejection(acc, result, checked_at):
-    if not is_credential_rejection(result) or not acc.get('id') or not acc.get('credential_version'):
+    if not acc.get('id') or not acc.get('credential_version'):
         return
     try:
         with SessionLocal() as db:
-            db.query(Account).filter(
-                Account.id == acc['id'], Account.token_enc == acc['credential_version'],
-                Account.deleted_at.is_(None),
-                or_(Account.token_checked_at.is_(None), Account.token_checked_at <= checked_at),
-            ).update({Account.token_valid: False, Account.token_checked_at: checked_at},
-                     synchronize_session=False)
-            db.commit()
+            record_auth_observation(db, acc['id'], acc['credential_version'], result, checked_at)
     except Exception:
         # Persistence failure must not make a rejected credential usable again.
         log.warning('Status penolakan kredensial tidak dapat disimpan.')
@@ -363,12 +358,12 @@ async def _validate_token(acc: dict, qid: int):
         if "error" in res:
             code = res.get("error")
             msg = res.get("message", "")
+            _record_credential_rejection(acc, res, checked_at)
             if is_credential_rejection(res):
-                _record_credential_rejection(acc, res, checked_at)
                 _log(qid, "ERROR", f"[{acc['label']}] Autentikasi ditolak API Discord. Query dihentikan otomatis. Ganti token lewat menu Akun → Edit Token.")
                 return _INVALID_TOKEN
             elif is_access_blocked(res):
-                _log(qid, "ERROR", f"[{acc['label']}] Rute/akses diblokir ({code}). Query dijeda untuk ditinjau; status token tidak diubah.")
+                _log(qid, "ERROR", f"[{acc['label']}] Rute/akses diblokir ({code}). Query dijeda untuk ditinjau; token tidak dinyatakan invalid.")
                 return _ROUTE_BLOCKED
             elif code == 429:
                 retry_after = res.get("retry_after") or ""
@@ -417,8 +412,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         try:
             slow = await _channel_slowmode(dc, cfg["channel_id"])
         except _DeliveryBlocked as blocked:
+            _record_credential_rejection(acc, blocked.result, checked_at)
             if is_credential_rejection(blocked.result):
-                _record_credential_rejection(acc, blocked.result, checked_at)
                 return _INVALID_TOKEN
             return _ROUTE_BLOCKED
         gap = max(slow + 2.0, MIN_DELAY_SEC)
@@ -457,8 +452,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
     if "error" in res:
         code = res.get("error")
         detail = res.get("message") or ""
+        _record_credential_rejection(acc, res, checked_at)
         if is_credential_rejection(res):
-            _record_credential_rejection(acc, res, checked_at)
             _log(qid, "ERROR", f"[{acc['label']}] Autentikasi atau akses ditolak ({code}). Request dihentikan.")
             return _INVALID_TOKEN
         elif is_access_blocked(res):
