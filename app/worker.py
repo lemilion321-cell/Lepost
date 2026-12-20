@@ -660,21 +660,35 @@ async def run_query_loop(q_id: int):
 
                 async with lock:
                     cur_turn = _global_turn.get(owner_id, 0)
+                    done_set = _bypass_pending.setdefault(owner_id, set())
+                    if not isinstance(done_set, set):
+                        done_set = set()
+                        _bypass_pending[owner_id] = done_set
+                    already_done_this_turn = (q_id in done_set)
+
+                if already_done_this_turn:
+                    # Channel ini sudah selesai di putaran akun sekarang; tunggu channel lain selesai dulu
+                    await asyncio.sleep(3)
+                    continue
 
                 attempted = await _post_once(cfg, cur_turn)
 
                 if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
                     async with lock:
-                        # Pastikan turn belum berubah saat kita dapat lock
                         if _global_turn.get(owner_id, 0) == cur_turn:
-                            done = _bypass_pending.get(owner_id, 0) + 1
-                            _bypass_pending[owner_id] = done
-                            # Hitung berapa query bypass aktif milik user ini
-                            total = _bypass_total.get(owner_id, 0)
-                            if total > 0 and done >= total:
-                                # Semua query sudah selesai giliran ini → naikan turn
+                            done_set = _bypass_pending.setdefault(owner_id, set())
+                            if not isinstance(done_set, set):
+                                done_set = set()
+                                _bypass_pending[owner_id] = done_set
+                            done_set.add(q_id)
+                            active_bp_ids = {
+                                qid_k for qid_k, q_cfg in _running_cfg.items()
+                                if q_cfg.get("owner_id") == owner_id and q_cfg.get("type") == "bypass"
+                            } if "_running_cfg" in globals() else set()
+                            total = len(active_bp_ids) if active_bp_ids else _bypass_total.get(owner_id, 0)
+                            if total > 0 and len(done_set) >= total:
                                 _global_turn[owner_id] = cur_turn + 1
-                                _bypass_pending[owner_id] = 0
+                                _bypass_pending[owner_id] = set()
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
