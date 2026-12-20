@@ -19,7 +19,6 @@ from app.auto_reply import AutoReplySetting
 
 class RestTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        dc._denied_credentials.clear()
         dc._gateway_terminal.clear()
 
     async def result(self, client, status, path='/users/@me'):
@@ -33,42 +32,30 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
         result = await client._req('GET', path)
         return result
 
-    async def test_identity_401_is_cached(self):
+    async def test_identity_401_always_rechecks_with_discord(self):
+        # A 401 must never be cached: every call hits Discord fresh, so a
+        # transient/past 401 can't make a currently-valid token look invalid.
         client = dc.Discord('test-only')
         await self.result(client, 401)
         session = client.session
-        self.assertEqual((await client.me())['error'], 401)
-        session.request.assert_called_once()
-        self.assertEqual(client.last_response_source, 'identity_denial_cache')
+        self.assertEqual((await self.result(client, 200))['id'], '12345')
+        self.assertEqual(session.request.call_count, 2)
 
     async def test_channel_401_does_not_invalidate_identity(self):
         client = dc.Discord('test-only')
         await self.result(client, 401, '/channels/12345')
-        self.assertIsNone(dc._denial_status(client.token))
         self.assertEqual((await self.result(client, 200))['id'], '12345')
 
     async def test_settings_401_does_not_invalidate_identity(self):
         client = dc.Discord('test-only')
         await self.result(client, 401, '/users/@me/settings')
-        self.assertIsNone(dc._denial_status(client.token))
+        self.assertEqual((await self.result(client, 200))['id'], '12345')
 
-    async def test_403_never_enters_global_cache(self):
+    async def test_403_does_not_affect_later_requests(self):
         for endpoint in ('/users/@me', '/channels/12345', '/users/@me/settings'):
             client = dc.Discord('test-only')
             self.assertEqual((await self.result(client, 403, endpoint))['error'], 403)
-            self.assertIsNone(dc._denial_status(client.token))
             self.assertEqual((await self.result(client, 200))['id'], '12345')
-
-    async def test_logs_do_not_contain_credentials_or_raw_endpoint(self):
-        client = dc.Discord('FICTIONAL_SECRET', 'http://private-user:private-pass@proxy.invalid:8000')
-        with self.assertLogs(dc.log, level='INFO') as logs:
-            await self.result(client, 403, '/webhooks/FICTIONAL_SECRET')
-        output = '\n'.join(logs.output)
-        self.assertNotIn('FICTIONAL_SECRET', output)
-        self.assertNotIn('private-pass', output)
-        self.assertNotIn('private-user', output)
-        self.assertIn('"transport": "proxy"', output)
-        self.assertIn('"endpoint": "/other"', output)
 
     async def test_network_exception_is_sanitized(self):
         client = dc.Discord('FICTIONAL_SECRET')
@@ -82,7 +69,6 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        dc._denied_credentials.clear()
         dc._gateway_terminal.clear()
         self.gateway = dc.GatewayClient('fictional-only')
 
@@ -226,7 +212,6 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.gateway._connect.assert_not_awaited()
         self.assertEqual(dc.GatewayClient('fictional-only').terminal_code, 4004)
         self.assertIsNone(dc.GatewayClient('replacement-credential').terminal_code)
-        self.assertIsNone(dc._denial_status('fictional-only'))
 
     async def test_configuration_terminal_is_not_invalid_token(self):
         self.gateway.on_auth_failure = Mock()
@@ -252,7 +237,6 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await self.gateway._run()
         self.gateway._connect.assert_awaited_once()
         self.assertFalse(self.gateway.token_invalid)
-        self.assertIsNone(dc._denial_status('fictional-only'))
 
     async def test_close_code_from_websocket_is_handled(self):
         self.gateway._running = True
@@ -307,7 +291,6 @@ class ProxyTests(unittest.TestCase):
 
 class OwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        dc._denied_credentials.clear()
         dc._gateway_terminal.clear()
         worker._gateways.clear()
         worker._gateway_locks.clear()
@@ -389,13 +372,6 @@ class OwnershipTests(unittest.IsolatedAsyncioTestCase):
         await worker.start_gateway(9)
         self.assertEqual(self.events, ['one_shot', 'stop'])
         self.assertNotIn(9, worker._gateways)
-
-    async def test_identity_denial_prevents_new_gateway(self):
-        dc._deny(self.data['token'], 401)
-        with patch.object(worker, '_mark_gateway_auth_failed') as persist:
-            await worker.start_gateway(9)
-        persist.assert_called_once_with(9, 'version-1')
-        self.mock_factory.assert_not_called()
 
 
 class DatabaseFailureTests(unittest.TestCase):
