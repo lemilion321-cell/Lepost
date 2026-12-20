@@ -40,3 +40,8 @@ import base64, hashlib
 TOKEN_ENC_SECRET = os.getenv("TOKEN_ENC_SECRET", SECRET)
 _key_bytes = hashlib.sha256(TOKEN_ENC_SECRET.encode()).digest()
 TOKEN_ENC_KEY: bytes = base64.urlsafe_b64encode(_key_bytes)
+
+# Pool proxy residential buat auto-assign di belakang layar (client gak perlu isi apa-apa).
+# Isi di .env/environment VPS, dipisah koma, contoh:
+# PROXY_POOL=http://user:pass@ip1:port,http://user:pass@ip2:port
+PROXY_POOL = [p.strip() for p in os.getenv("PROXY_POOL", "").split(",") if p.strip()]
