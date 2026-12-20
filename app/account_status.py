@@ -3,7 +3,7 @@ from app.discord_client import is_credential_rejection
 from app.models import Account
 
 
-def record_auth_observation(db, account_id, encrypted, result, checked_at):
+def record_auth_observation(db, account_id, encrypted, result, checked_at, *, authenticated=False):
     if is_credential_rejection(result):
         valid = False
     elif (isinstance(result, dict)
@@ -12,6 +12,12 @@ def record_auth_observation(db, account_id, encrypted, result, checked_at):
         # A failed authentication request cannot leave a historical success green.
         # Unconfirmed evidence is unknown, rather than proof of an invalid token.
         valid = None
+    elif authenticated and (
+        isinstance(result, list)
+        or (isinstance(result, dict) and 'error' not in result and result.get('id'))
+    ):
+        # Callers opt in only after an existing authenticated operation succeeded.
+        valid = True
     else:
         return False
     query = db.query(Account).filter(

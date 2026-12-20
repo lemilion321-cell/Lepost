@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..');
       const page = await browser.newPage({viewport: {width: 393, height: 852}, isMobile: true, hasTouch: true});
       const requests = [], errors = [];
       const account = {id: 9, label: 'Fixture', discord_username: 'fictional', token_valid: true,
-        token_checked_at: new Date().toISOString(), keep_online: 0};
+        token_checked_at: new Date(Date.now() - 86400000).toISOString(), keep_online: 0};
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/*', async route => {
         const u = new URL(route.request().url());
@@ -37,6 +37,8 @@ const root = path.resolve(__dirname, '..');
       });
       await page.addInitScript(() => localStorage.setItem('token', 'fictional-lepost-session'));
       await page.goto('http://lepost.test/accounts');
+      await page.waitForFunction(() => document.querySelector('#acc-list')?.textContent.includes('TERAKHIR VALID'));
+      await page.reload();
       await page.waitForFunction(() => document.querySelector('#acc-list')?.textContent.includes('TERAKHIR VALID'));
       await page.evaluate(() => loadGuilds(9, 'post'));
       const expected = rejectedStatus === false ? 'TOKEN INVALID' : 'BELUM TERVERIFIKASI';

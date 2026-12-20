@@ -335,12 +335,13 @@ class _DeliveryBlocked(Exception):
         self.result = result
 
 
-def _record_credential_rejection(acc, result, checked_at):
+def _record_credential_rejection(acc, result, checked_at, *, authenticated=False):
     if not acc.get('id') or not acc.get('credential_version'):
         return
     try:
         with SessionLocal() as db:
-            record_auth_observation(db, acc['id'], acc['credential_version'], result, checked_at)
+            record_auth_observation(db, acc['id'], acc['credential_version'], result, checked_at,
+                                    authenticated=authenticated)
     except Exception:
         # Persistence failure must not make a rejected credential usable again.
         log.warning('Status penolakan kredensial tidak dapat disimpan.')
@@ -374,6 +375,7 @@ async def _validate_token(acc: dict, qid: int):
             else:
                 _log(qid, "ERROR", f"[{acc['label']}] Validasi token gagal ({code}): {msg}")
             return False
+        _record_credential_rejection(acc, res, checked_at, authenticated=True)
         return True
     except asyncio.CancelledError:
         raise
@@ -469,6 +471,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             _log(qid, "ERROR", f"[{acc['label']}] Gagal ({code}): {detail}"[:1000])
         return True
 
+    _record_credential_rejection(acc, res, checked_at, authenticated=True)
     _log(qid, "SUCCESS", f"[{acc['label']}] Sukses ke #{chan}")
 
     if cfg["webhook"]:
