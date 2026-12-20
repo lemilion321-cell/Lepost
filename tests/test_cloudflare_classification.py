@@ -75,8 +75,8 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['error'],'BLOCKED_BY_CLOUDFLARE')
 
         self.assertNotIn('FICTIONAL_PRIVATE','\n'.join(logs.output)+str(result))
-    async def test_discord_401_json_remains_invalid_even_with_cloudflare_headers(self):
-        client,result=await self.request(401,{'message':'401: Unauthorized','code':0},{'Content-Type':'application/json','Server':'cloudflare','CF-Ray':'fixture'})
+    async def test_discord_auth_code_remains_invalid_even_with_cloudflare_headers(self):
+        client,result=await self.request(401,{'message':'401: Unauthorized','code':40001},{'Content-Type':'application/json','Server':'cloudflare','CF-Ray':'fixture'})
         self.assertTrue(is_credential_rejection(result))
         self.assertEqual(client.last_response_source,'upstream')
     async def test_discord_authentication_codes_are_preserved(self):
@@ -95,6 +95,15 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
             client,result=await self.request(401,body,headers,url)
             self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
 
+    async def test_401_without_specific_authentication_code_is_unconfirmed_without_retry(self):
+        for code in (0, None, '40001', True, 50001):
+            body={'message':'Unauthorized', 'code':code}
+            client,result=await self.request(401,body)
+            self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
+            self.assertFalse(is_credential_rejection(result))
+            self.assertEqual(result['http_status'],401)
+            client.session.request.assert_called_once()
+
     async def test_endpoint_permissions_and_rate_limits_are_not_invalid_credentials(self):
         for status,body in [(403,{'message':'Missing Access','code':50001}),(403,{'message':'Missing Permissions','code':50013}),(429,{'retry_after':1000000})]:
             client,result=await self.request(status,body)
@@ -103,7 +112,8 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_explicit_later_check_uses_its_own_upstream_response(self):
         client,result=await self.request(401,{'message':'401: Unauthorized','code':0})
-        self.assertTrue(is_credential_rejection(result))
+        self.assertFalse(is_credential_rejection(result))
+        self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
         client.session.request.return_value=self.response(200,{'id':'fixture-user'})
         fresh=await client.me()
         self.assertEqual(fresh['id'],'fixture-user')
@@ -151,6 +161,24 @@ class StatusAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.account.token_valid)
             self.assertEqual(self.account.token_checked_at,self.original_checked)
             self.assertEqual(self.account.token_enc,self.original_cipher)
+    async def test_401_code_zero_preserves_account_and_stops_worker_without_retry(self):
+        from app.discord_client import _classify_http_error
+        unconfirmed=_classify_http_error(401, {'Content-Type':'application/json'},
+            '{"message":"401: Unauthorized","code":0}', DISCORD_API+'/users/@me')
+        client=self.client(unconfirmed)
+        with patch.object(api,'Discord',return_value=client):
+            response=await api.validate_account(self.account.id,self.owner,self.db)
+        self.assertIsNone(response['token_valid'])
+        snapshot=worker._load_acc(self.account.id)
+        with patch.object(worker,'Discord',return_value=client),patch.object(worker,'_log'):
+            result=await worker._validate_token(snapshot,1)
+        self.assertEqual(result,worker._ROUTE_BLOCKED)
+        self.db.refresh(self.account)
+        self.assertTrue(self.account.token_valid)
+        self.assertEqual(self.account.token_checked_at,self.original_checked)
+        self.assertEqual(self.account.token_enc,self.original_cipher)
+        self.assertEqual(client.me.await_count,2)  # one call per explicit operation
+
     async def test_api_genuine_authentication_rejection_marks_invalid(self):
         with patch.object(api,'Discord',return_value=self.client(dict(AUTH))):
             response=await api.validate_account(self.account.id,self.owner,self.db)

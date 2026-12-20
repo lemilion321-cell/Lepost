@@ -81,7 +81,7 @@ def _classify_http_error(status, headers, text, response_url):
         and isinstance(payload, dict) and isinstance(payload.get('message'), str)
         and type(code) is int
     )
-    if status >= 400 and api_response and (status == 401 or code in (40001, 50014)):
+    if status >= 400 and api_response and code in (40001, 50014):
         return {'error': 401, 'http_status': status, 'discord_code': code,
                 'source': 'upstream', 'auth_failure': True,
                 'message': 'Autentikasi ditolak oleh API Discord.'}
