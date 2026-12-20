@@ -459,6 +459,9 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             _log(qid, "ERROR", f"[{acc['label']}] Autentikasi atau akses ditolak ({code}). Request dihentikan.")
             return _INVALID_TOKEN
         elif is_access_blocked(res):
+            if cfg.get("type") == "bypass" and len(cfg.get("targets") or []) > 1:
+                _log(qid, "INFO", f"[{acc['label']}] Akses channel ditolak ({code}), melewati giliran ke akun berikutnya.")
+                return True
             _log(qid, "ERROR", f"[{acc['label']}] Rute/akses diblokir ({code}). Query dijeda; token tidak ditandai invalid.")
             return _ROUTE_BLOCKED
         elif code == 429:
