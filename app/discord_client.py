@@ -13,6 +13,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from config import DISCORD_API
+from app.token_diagnostics import trace_http, trace_context, trace_token
 
 log = logging.getLogger("autopost.discord")
 
@@ -125,6 +126,7 @@ class Discord:
         self.session: Optional[aiohttp.ClientSession] = None
         self.last_response_source = None
         self.last_http_status = None
+        self.trace_origin, self.trace_account_id = trace_context()
 
     async def __aenter__(self):
         # TOKEN_SETTLE: beri jeda singkat supaya tidak request di milidetik yang sama dengan simpan token
@@ -143,8 +145,21 @@ class Discord:
 
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
+        started_at = time.monotonic()
+        request_id = secrets.token_hex(6)
+        def record(event, *, source='client', status=None):
+            # Observability only: the request, headers, body and retries stay unchanged.
+            try:
+                trace_http(self.token, event, source=source, method=method, path=path,
+                           request_id=request_id, origin=self.trace_origin,
+                           account_id=self.trace_account_id, proxy_used=bool(self.proxy),
+                           attempt=_retry, started_at=started_at, status=status)
+            except Exception:
+                pass
+        record('begin')
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
+                record('response', source='upstream', status=r.status)
                 txt = await r.text()
                 classified = _classify_http_error(r.status, r.headers, txt, r.url)
                 self.last_response_source = classified['source'] if classified else "upstream"
@@ -181,8 +196,10 @@ class Discord:
                     payload.pop('auth_failure', None)
                 return payload
         except asyncio.CancelledError:
+            record('cancelled')
             raise
         except Exception as e:  # network / proxy / timeout / json
+            record('exception')
             self.last_response_source = "client_exception"
             self.last_http_status = None
             log.warning("Discord network request failed: %s", type(e).__name__)
@@ -361,6 +378,7 @@ class GatewayClient:
         self.token_invalid = code == 4004
         self._running = False
         self.state = "auth_failed" if self.token_invalid else "configuration_failed"
+        trace_token(self.token, 'gateway_closed', origin='gateway', status=code)
         _diagnostic("gateway_terminal", close_code=code,
                     gateway_id=self.gateway_id,
                     token_invalid=self.token_invalid,
@@ -419,6 +437,7 @@ class GatewayClient:
             "Origin": "https://discord.com",
         }
         self.state = "connecting"
+        trace_token(self.token, 'begin', origin='gateway')
         _diagnostic("gateway_connect", gateway_id=self.gateway_id, transport="proxy" if self.proxy else "direct")
         async with aiohttp.ClientSession(connector=connector) as session:
             url = self.resume_gateway_url if self.session_id and self.sequence is not None else None
@@ -491,6 +510,7 @@ class GatewayClient:
             self._ready_since = time.monotonic()
             await self.send_presence()
             self._ready.set()
+            trace_token(self.token, 'gateway_ready', origin='gateway')
             _diagnostic("gateway_ready", gateway_id=self.gateway_id, resumed=data["t"] == "RESUMED")
 
     async def _heartbeat_loop(self, ws):
