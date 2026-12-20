@@ -11,7 +11,7 @@ from sqlalchemy import or_
 
 from app.credentials import CredentialError, decrypt_credential
 
-from app.discord_client import Discord, _denial_status
+from app.discord_client import Discord
 from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy, ProxyConfigurationError
 
 
@@ -769,10 +769,6 @@ async def reconcile_account_gateway(acc_id, one_shot=False):
             await _stop_registered_gateway(acc_id)
             raise
         if not data:
-            await _stop_registered_gateway(acc_id)
-            return None
-        if _denial_status(data["token"]) == 401:
-            _mark_gateway_auth_failed(acc_id, data["credential_version"])
             await _stop_registered_gateway(acc_id)
             return None
         persistent = bool(data["keep_online"] or data["reply_enabled"])
