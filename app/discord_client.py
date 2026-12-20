@@ -541,11 +541,13 @@ class GatewayClient:
                 "capabilities": 16381,
                 "properties": {
                     "os": "Windows",
-                    "browser": "Discord Client",
-                    "device": "Desktop",
+                    "browser": "Chrome",
+                    "device": "",
                     "system_locale": "en-US",
-                    "browser_version": "22.0.0",
+                    "browser_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "browser_version": "131.0.0.0",
                     "os_version": "10",
+                    "release_channel": "stable",
                 },
                 "presence": {
                     "status": p.get("status", "online"),
