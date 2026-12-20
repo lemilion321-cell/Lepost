@@ -192,23 +192,114 @@ class ReplyGateway(GatewayClient):
             await asyncio.gather(*pending, return_exceptions=True)
 
 
+async def _poll_account_dm_rest(account_id: int, last_seen: dict):
+    from app.models import Account, UserLicense, effective_account_proxy
+    from app.api import _dec_token
+    with SessionLocal() as db:
+        setting = db.get(AutoReplySetting, account_id)
+        if not setting or not setting.enabled or not (setting.reply_text or "").strip():
+            return
+        acc = db.query(Account).filter(Account.id == account_id, Account.deleted_at.is_(None)).first()
+        if not acc or acc.token_valid is False:
+            return
+        owner = db.get(User, acc.owner_id) if hasattr(acc, "owner_id") else None
+        if owner and getattr(owner, "is_suspended", False):
+            return
+        if owner and not getattr(owner, "is_admin", False):
+            ul = db.query(UserLicense).filter_by(user_id=owner.id).first()
+            if not ul or not ul.allow_auto_reply or (ul.expires_at and ul.expires_at <= utcnow()):
+                return
+        token = _dec_token(acc.token_enc)
+        proxy = effective_account_proxy(db, acc)
+        self_id = str(acc.dc_id or "")
+
+    async with Discord(token, proxy) as dc:
+        if not self_id:
+            me = await dc.me()
+            if isinstance(me, dict) and me.get("id"):
+                self_id = str(me["id"])
+        if not self_id:
+            return
+        dms = await dc._req("GET", "/users/@me/channels")
+        if not isinstance(dms, list):
+            return
+        # Cek 5 DM yang baru saja menerima pesan terbaru
+        recent_dms = [c for c in dms if c.get("type") == 1 and c.get("last_message_id")]
+        recent_dms.sort(key=lambda c: int(c["last_message_id"]), reverse=True)
+        for ch in recent_dms[:5]:
+            cid = str(ch["id"])
+            latest_id = str(ch["last_message_id"])
+            prev_id = last_seen.get((account_id, cid))
+            if prev_id is None:
+                # Inisialisasi posisi pesan terakhir saat pertama kali aktif agar tidak membalas chat lama
+                last_seen[(account_id, cid)] = latest_id
+                continue
+            if int(latest_id) <= int(prev_id):
+                continue
+            last_seen[(account_id, cid)] = latest_id
+            msgs = await dc._req("GET", f"/channels/{cid}/messages?limit=3")
+            if not isinstance(msgs, list):
+                continue
+            for m in reversed(msgs):
+                mid = str(m.get("id") or "")
+                author = m.get("author") or {}
+                sid = str(author.get("id") or "")
+                if not mid or int(mid) <= int(prev_id):
+                    continue
+                if sid == self_id or author.get("bot") or m.get("webhook_id"):
+                    continue
+                reply_msg = claim_reply(account_id, sid, mid)
+                if reply_msg:
+                    await dc._req("POST", f"/channels/{cid}/messages",
+                                  json={"content": reply_msg, "allowed_mentions": {"parse": []}})
+
+
 async def auto_reply_manager():
-    previous_ids = set()
+    last_seen = {}
+    last_keep_alive = {}
     while True:
         try:
             with SessionLocal() as db:
-                ids = {row.account_id for row in db.query(AutoReplySetting).filter_by(enabled=True).all()}
-            for account_id in ids | previous_ids:
+                ar_ids = [row.account_id for row in db.query(AutoReplySetting).filter_by(enabled=True).all()]
+                from app.models import Account
+                online_ids = [row.id for row in db.query(Account).filter(
+                    Account.deleted_at.is_(None),
+                    Account.keep_online == 1,
+                    Account.token_valid.isnot(False)
+                ).all()]
+            for aid in ar_ids:
                 try:
-                    await reconcile_account_gateway(account_id)
+                    await _poll_account_dm_rest(aid, last_seen)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    log.warning("LEPOST_DIAG auto_reply_gateway_sync_failed account_id=%s exception_type=%s",
-                                account_id, type(exc).__name__)
-            previous_ids = ids
+                    log.warning("Auto Reply REST gagal untuk akun %s: %s", aid, type(exc).__name__)
+            now = time.time()
+            for aid in online_ids:
+                if now - last_keep_alive.get(aid, 0) >= 240:
+                    last_keep_alive[aid] = now
+                    try:
+                        from app.models import Account, effective_account_proxy
+                        from app.api import _dec_token
+                        with SessionLocal() as db:
+                            acc = db.query(Account).filter(Account.id == aid, Account.deleted_at.is_(None)).first()
+                            if acc:
+                                token = _dec_token(acc.token_enc)
+                                proxy = effective_account_proxy(db, acc)
+                                st = acc.discord_status or "online"
+                                ct = acc.discord_custom_text or ""
+                                ce = acc.discord_custom_emoji or ""
+                            else:
+                                token = None
+                        if token:
+                            async with Discord(token, proxy) as dc:
+                                await dc.set_custom_status(ct, ce, st)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        pass
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             log.warning("LEPOST_DIAG auto_reply_manager_failed exception_type=%s", type(exc).__name__)
-        await asyncio.sleep(5)
+        await asyncio.sleep(8)

@@ -821,8 +821,8 @@ async def reconcile_account_gateway(acc_id, one_shot=False):
         if not data:
             await _stop_registered_gateway(acc_id)
             return None
-        persistent = bool(data["keep_online"] or data["reply_enabled"])
-        if not persistent and not one_shot:
+        persistent = False
+        if True:
             await _stop_registered_gateway(acc_id)
             return None
         signature = (data["token"], data["proxy"])
