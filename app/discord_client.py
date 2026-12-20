@@ -538,7 +538,7 @@ class GatewayClient:
             "op": 2,
             "d": {
                 "token": self.token,
-                "capabilities": 16381,
+                "capabilities": 30717,
                 "properties": {
                     "os": "Windows",
                     "browser": "Chrome",
