@@ -75,8 +75,8 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['error'],'BLOCKED_BY_CLOUDFLARE')
 
         self.assertNotIn('FICTIONAL_PRIVATE','\n'.join(logs.output)+str(result))
-    async def test_discord_401_json_remains_invalid_even_with_cloudflare_headers(self):
-        client,result=await self.request(401,{'message':'401: Unauthorized','code':0},{'Content-Type':'application/json','Server':'cloudflare','CF-Ray':'fixture'})
+    async def test_discord_auth_code_remains_invalid_even_with_cloudflare_headers(self):
+        client,result=await self.request(401,{'message':'401: Unauthorized','code':40001},{'Content-Type':'application/json','Server':'cloudflare','CF-Ray':'fixture'})
         self.assertTrue(is_credential_rejection(result))
         self.assertEqual(client.last_response_source,'upstream')
     async def test_discord_authentication_codes_are_preserved(self):
@@ -95,6 +95,15 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
             client,result=await self.request(401,body,headers,url)
             self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
 
+    async def test_401_without_specific_authentication_code_is_unconfirmed_without_retry(self):
+        for code in (0, None, '40001', True, 50001):
+            body={'message':'Unauthorized', 'code':code}
+            client,result=await self.request(401,body)
+            self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
+            self.assertFalse(is_credential_rejection(result))
+            self.assertEqual(result['http_status'],401)
+            client.session.request.assert_called_once()
+
     async def test_endpoint_permissions_and_rate_limits_are_not_invalid_credentials(self):
         for status,body in [(403,{'message':'Missing Access','code':50001}),(403,{'message':'Missing Permissions','code':50013}),(429,{'retry_after':1000000})]:
             client,result=await self.request(status,body)
@@ -103,7 +112,8 @@ class ClassificationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_explicit_later_check_uses_its_own_upstream_response(self):
         client,result=await self.request(401,{'message':'401: Unauthorized','code':0})
-        self.assertTrue(is_credential_rejection(result))
+        self.assertFalse(is_credential_rejection(result))
+        self.assertEqual(result['error'],'AUTH_UNCONFIRMED')
         client.session.request.return_value=self.response(200,{'id':'fixture-user'})
         fresh=await client.me()
         self.assertEqual(fresh['id'],'fixture-user')
@@ -143,7 +153,7 @@ class StatusAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         client=MagicMock();client.__aenter__=AsyncMock(return_value=client);client.__aexit__=AsyncMock(return_value=False);client.me=AsyncMock(return_value=result)
         return client
     async def test_api_blocks_and_cached_results_do_not_change_stored_validity(self):
-        for result in [BLOCK,{'error':403},{'error':'AUTH_UNCONFIRMED','http_status':401},{'error':401,'source':'cache','auth_failure':False}]:
+        for result in [BLOCK,{'error':403},{'error':401,'source':'cache','auth_failure':False}]:
             with patch.object(api,'Discord',return_value=self.client(result)):
                 response=await api.validate_account(self.account.id,self.owner,self.db)
             self.assertIsNone(response['token_valid'])
@@ -151,6 +161,74 @@ class StatusAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.account.token_valid)
             self.assertEqual(self.account.token_checked_at,self.original_checked)
             self.assertEqual(self.account.token_enc,self.original_cipher)
+    async def test_401_code_zero_preserves_account_and_stops_worker_without_retry(self):
+        from app.discord_client import _classify_http_error
+        unconfirmed=_classify_http_error(401, {'Content-Type':'application/json'},
+            '{"message":"401: Unauthorized","code":0}', DISCORD_API+'/users/@me')
+        client=self.client(unconfirmed)
+        with patch.object(api,'Discord',return_value=client):
+            response=await api.validate_account(self.account.id,self.owner,self.db)
+        self.assertIsNone(response['token_valid'])
+        snapshot=worker._load_acc(self.account.id)
+        with patch.object(worker,'Discord',return_value=client),patch.object(worker,'_log'):
+            result=await worker._validate_token(snapshot,1)
+        self.assertEqual(result,worker._ROUTE_BLOCKED)
+        self.db.refresh(self.account)
+        self.assertIsNone(self.account.token_valid)
+        self.assertGreater(self.account.token_checked_at,self.original_checked)
+        self.assertEqual(self.account.token_enc,self.original_cipher)
+        self.assertEqual(client.me.await_count,2)  # one call per explicit operation
+
+    async def test_fetch_failures_update_only_auth_status_without_an_extra_request(self):
+        from fastapi import HTTPException
+        from app.discord_client import _classify_http_error
+        unknown = _classify_http_error(401, {'Content-Type':'application/json'},
+            '{"message":"Unauthorized","code":0}', DISCORD_API+'/users/@me/guilds')
+        for operation, method, arguments in [
+            (api.fetch_guilds, 'get_guilds', (self.account.id,)),
+            (api.fetch_channels, 'get_channels', (self.account.id, '12345')),
+            (api.sync_account_profile, 'me', (self.account.id,)),
+        ]:
+            for result, expected in [(AUTH, False), (unknown, None), (BLOCK, True), ({'error':403}, True)]:
+                self.account.token_valid=True
+                self.account.token_checked_at=self.original_checked
+                self.db.commit()
+                client=self.client(result)
+                setattr(client, method, AsyncMock(return_value=result))
+                with patch.object(api, 'Discord', return_value=client):
+                    with self.assertRaises(HTTPException):
+                        await operation(*arguments, self.owner, self.db)
+                getattr(client, method).assert_awaited_once()
+                self.db.refresh(self.account)
+                self.assertIs(self.account.token_valid, expected)
+                self.assertEqual(self.account.token_enc, self.original_cipher)
+                self.assertEqual(self.account.label, 'fixture')
+                self.assertFalse(self.account.keep_online)
+
+    async def test_unknown_failure_cannot_overwrite_replaced_token_or_newer_observation(self):
+        from app.account_status import record_auth_observation
+        unknown={'error':'AUTH_UNCONFIRMED','http_status':401}
+        started=utcnow()
+        self.account.token_checked_at=started+timedelta(seconds=1)
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher, unknown, started))
+        self.account.token_enc=api._enc_token('fictional-new-token')
+        self.account.token_checked_at=self.original_checked
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher, unknown, started))
+        self.db.refresh(self.account)
+        self.assertTrue(self.account.token_valid)
+
+    async def test_unconfirmed_failure_cannot_clear_a_confirmed_rejection(self):
+        from app.account_status import record_auth_observation
+        self.account.token_valid=False
+        self.db.commit()
+        self.assertFalse(record_auth_observation(self.db, self.account.id, self.original_cipher,
+            {'error':'AUTH_UNCONFIRMED','http_status':401}, utcnow()))
+        self.db.refresh(self.account)
+        self.assertFalse(self.account.token_valid)
+        self.assertEqual(self.account.token_checked_at, self.original_checked)
+
     async def test_api_genuine_authentication_rejection_marks_invalid(self):
         with patch.object(api,'Discord',return_value=self.client(dict(AUTH))):
             response=await api.validate_account(self.account.id,self.owner,self.db)

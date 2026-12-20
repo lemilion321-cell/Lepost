@@ -11,7 +11,6 @@ import re
 import ipaddress
 import logging
 import math
-import random
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
@@ -22,19 +21,13 @@ from sqlalchemy.orm import Session
 
 from cryptography.fernet import Fernet
 
+from app.account_status import record_auth_observation
 from app.auth import current_user, hash_pw
 from app.discord_client import Discord, is_credential_rejection
 from app.credentials import CredentialError, decrypt_credential
 from app.token_diagnostics import trace_scope, trace_token
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
-from config import TOKEN_ENC_KEY, PROXY_POOL
-
-
-def _auto_proxy() -> str:
-    """Proxy otomatis dari pool (kalau dikonfigurasi) buat akun yang client gak isi
-    proxy sendiri. Transparan buat client, gak melewati pengecekan lisensi allow_proxy
-    karena ini infrastruktur internal, bukan fitur yang mereka pilih/liat."""
-    return random.choice(PROXY_POOL) if PROXY_POOL else ""
+from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
 
@@ -885,8 +878,6 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
     token, proxy = data.token.strip(), data.proxy.strip()
     if proxy:
         _require_feature(db, user, "allow_proxy")
-    else:
-        proxy = _auto_proxy()
     if not token:
         raise HTTPException(400, "Token kosong")
     with trace_scope('account_precheck'):
@@ -900,11 +891,8 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
-    proxy_explicit = bool(proxy)
     if proxy:
         _require_feature(db, user, "allow_proxy")
-    else:
-        proxy = _auto_proxy()
     if proxy and not PROXY_RE.match(proxy):
         raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
     # cek lisensi & limit akun (admin bebas)
@@ -923,7 +911,7 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
         _discord_fail(result, "Gagal cek token")
     if not user.is_admin:
         ul = _lock_active_license(db, user)
-        if proxy_explicit and not ul.allow_proxy:
+        if proxy and not ul.allow_proxy:
             raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
         if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
             raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
@@ -995,8 +983,6 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
     if data.token is not None:
         token = data.token.strip()
         proxy = data.proxy.strip() if data.proxy is not None else effective_account_proxy(db, acc)
-        if not proxy:
-            proxy = _auto_proxy()
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
         with trace_scope('account_replace', aid):
@@ -1034,9 +1020,12 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
 async def sync_account_profile(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Refresh dc_id, dc_avatar, discord_username dari Discord API untuk akun lama yang belum punya data ini."""
     acc = _get_account(db, aid, user)
+    encrypted = acc.token_enc
+    checked_at = utcnow()
     with trace_scope('account_profile', aid):
-        async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
+        async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
             result = await dc.me()
+    record_auth_observation(db, acc.id, encrypted, result, checked_at)
     if "error" in result:
         raise HTTPException(400, "Sinkronisasi profil gagal atau akses ditolak.")
     acc.discord_username = result.get("username", acc.discord_username)
@@ -1048,8 +1037,12 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
 @router.get("/fetch/guilds/{account_id}")
 async def fetch_guilds(account_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.get_guilds()
+    encrypted = acc.token_enc
+    checked_at = utcnow()
+    with trace_scope('account_guilds', account_id):
+        async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
+            res = await dc.get_guilds()
+    record_auth_observation(db, acc.id, encrypted, res, checked_at)
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil server")
     return sorted(
@@ -1066,8 +1059,12 @@ async def fetch_channels(
     if not guild_id.isdigit():
         raise HTTPException(400, "Guild ID ga valid")
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.get_channels(guild_id)
+    encrypted = acc.token_enc
+    checked_at = utcnow()
+    with trace_scope('account_channels', account_id):
+        async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
+            res = await dc.get_channels(guild_id)
+    record_auth_observation(db, acc.id, encrypted, res, checked_at)
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil channel")
     text_ch = sorted(
@@ -2373,9 +2370,11 @@ async def update_presence(aid: int, inp: PresenceIn, user: User = Depends(curren
         await stop_gateway(aid)
         return {"ok": True, "applied_to_discord": False}
     encrypted = acc.token_enc
+    checked_at = utcnow()
     with trace_scope('account_presence', aid):
         async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
             res = await dc.set_custom_status(inp.discord_custom_text, inp.discord_custom_emoji, inp.discord_status)
+            record_auth_observation(db, aid, encrypted, res, checked_at)
             if isinstance(res, dict) and "error" in res:
                 _discord_fail(res, "Gagal simpan status Discord")
     acc = db.query(Account).filter(Account.id == aid).populate_existing().with_for_update().first()
@@ -2462,6 +2461,7 @@ async def validate_account(aid: int, user: User = Depends(current_user), db: Ses
         async with Discord(token, effective_account_proxy(db, acc)) as dc:
             result = await dc.me()
 
+    record_auth_observation(db, aid, encrypted, result, checked_at)
     code = result.get("error")
     valid = None
     changes = {}

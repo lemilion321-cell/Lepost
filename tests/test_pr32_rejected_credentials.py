@@ -8,7 +8,7 @@ from config import DISCORD_API
 
 class RejectedCredentialTests(IsolatedAsyncioTestCase):
     async def test_only_discord_json_authentication_is_definitive(self):
-        result=_classify_http_error(401,{'Content-Type':'application/json'},'{"message":"401: Unauthorized","code":0}',DISCORD_API+'/users/@me')
+        result=_classify_http_error(401,{'Content-Type':'application/json'},'{"message":"401: Unauthorized","code":40001}',DISCORD_API+'/users/@me')
         self.assertTrue(is_credential_rejection(result))
     async def test_cloudflare_permission_and_unconfirmed_responses_are_not_definitive(self):
         for status,headers,body in [
