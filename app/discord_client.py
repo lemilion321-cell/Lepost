@@ -267,7 +267,7 @@ class Discord:
         if content:
             typing_delay = min(max(len(content) / 50.0, 3.0), 10.0)
             typing_result = await self._req("POST", f"/channels/{ch}/typing")
-            if is_access_blocked(typing_result) or is_credential_rejection(typing_result):
+            if is_credential_rejection(typing_result):
                 return typing_result
             await asyncio.sleep(typing_delay)
 
