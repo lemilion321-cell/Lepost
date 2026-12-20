@@ -6,7 +6,6 @@ import json
 import logging
 import secrets
 import time
-from time import monotonic
 from typing import Optional
 from urllib.parse import quote, urlsplit
 
@@ -14,13 +13,13 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from config import DISCORD_API
-from app.token_diagnostics import trace_token, trace_http
 
 log = logging.getLogger("autopost.discord")
 
-# Suppress repeated unauthorized requests briefly without persisting stale results.
-DENIAL_TTL_SECONDS = 60.0
-_denied_credentials = {}
+# Gateway close codes that mean "this exact credential/session can't be resumed".
+# Scoped to one credential's long-lived presence connection only (never consulted
+# for one-shot identity checks like /users/@me, so a single bad gateway close
+# can't make add-account or token-replace report a valid token as invalid).
 _gateway_terminal = {}
 
 
@@ -28,44 +27,13 @@ def _credential_id(token):
     return hashlib.sha256(token.encode()).digest()
 
 
-def _denial_status(token):
-    key = _credential_id(token)
-    entry = _denied_credentials.get(key)
-    if entry is None:
-        return None
-    status, expires_at = entry
-    if monotonic() >= expires_at:
-        _denied_credentials.pop(key, None)
-        return None
-    return status
-
-
-def _deny(token, status):
-    # Forbidden access belongs to the request, not to the whole credential.
-    if status == 401:
-        _denied_credentials[_credential_id(token)] = (status, monotonic() + DENIAL_TTL_SECONDS)
-
-
 def _diagnostic(event, **fields):
-    # Callers pass only fixed event names, numeric statuses and opaque trace IDs.
-    log.info("LEPOST_DIAG %s", json.dumps({"event": event, **fields}, sort_keys=True))
-
-
-def _safe_endpoint(path):
-    patterns = (
-        (r"/users/@me", "/users/@me"),
-        (r"/users/@me/settings", "/users/@me/settings"),
-        (r"/users/@me/guilds", "/users/@me/guilds"),
-        (r"/gateway", "/gateway"),
-        (r"/guilds/[0-9]+/channels", "/guilds/{id}/channels"),
-        (r"/channels/[0-9]+", "/channels/{id}"),
-        (r"/channels/[0-9]+/typing", "/channels/{id}/typing"),
-        (r"/channels/[0-9]+/messages", "/channels/{id}/messages"),
-    )
-    for pattern, label in patterns:
-        if re.fullmatch(pattern, path):
-            return label
-    return "/other"
+    # Gateway-only observability (the 24/7 presence connection); never consulted
+    # for request handling, so a logging hiccup here can't affect any response.
+    try:
+        log.info("LEPOST_DIAG %s", json.dumps({"event": event, **fields}, sort_keys=True))
+    except Exception:
+        pass
 
 
 MAX_RETRY_429 = 3
@@ -74,11 +42,13 @@ RETRY_AFTER_CAP = 21600.0   # FIX-429: slowmode maks 6 jam
 
 _HEADERS = {
     "Content-Type": "application/json",
-    "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-A536E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-    "X-Super-Properties": "eyJvcyI6IkFuZHJvaWQiLCJicm93c2VyIjoiQ2hyb21lIiwiZGV2aWNlIjoiIiwic3lzdGVtX2xvY2FsZSI6ImlkLUlEIiwiYnJvd3Nlcl91c2VyX2FnZW50IjoiTW96aWxsYS81LjAgKExpbnV4OyBBbmRyb2lkIDEzOyBTTS1HOTkxQikgQXBwbGVXZWJLaXQvNTM3LjM2IChLSFRNTCwgbGlrZSBHZWNrbykgQ2hyb21lLzEyMC4wLjAuMCBNb2JpbGUgU2FmYXJpLzUzNy4zNiIsImJyb3dzZXJfdmVyc2lvbiI6IjEyMC4wLjAuMCIsIm9zX3ZlcnNpb24iOiIxMyIsInJlZmVycmVyIjoiIiwicmVmZXJyaW5nX2RvbWFpbiI6IiIsInJlZmVycmVyX2N1cnJlbnQiOiIiLCJyZWZlcnJpbmdfZG9tYWluX2N1cnJlbnQiOiIiLCJyZWxlYXNlX2NoYW5uZWwiOiJzdGFibGUiLCJjbGllbnRfYnVpbGRfbnVtYmVyIjoyNDAwMDAsImNsaWVudF9ldmVudF9zb3VyY2UiOm51bGx9",
-    "X-Discord-Locale": "id-ID",
-    "Origin": "https://discord.com",
-    "Referer": "https://discord.com/channels/@me",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "discord/1.0.9026 Chrome/108.0.5359.215 Electron/22.0.0 Safari/537.36"
+    ),
+    "X-Super-Properties": (
+        "eyJvcyI6IldpbmRvd3MiLCJicm93c2VyIjoiRGlzY29yZCBDbGllbnQiLCJkZXZpY2UiOiJEZXNrdG9wIiwic3lzdGVtX2xvY2FsZSI6ImVuLVVTIiwiY2xpZW50X3ZlcnNpb24iOiIxLjAuOTAyNiIsIm9zX3ZlcnNpb24iOiIxMC4wLjE5MDQ1Iiwib3NfYXJjaCI6Ing2NCIsImFwcF92ZXJzaW9uIjoiMS4wLjkwMjYifQ=="
+    ),
 }
 
 
@@ -95,11 +65,8 @@ class Discord:
         self.token = (token or "").strip()
         self.proxy = (proxy or "").strip()
         self.session: Optional[aiohttp.ClientSession] = None
-        self.trace_id = secrets.token_hex(8)
         self.last_response_source = None
         self.last_http_status = None
-        self.trace_origin = 'unspecified'
-        self.trace_account_id = None
 
     async def __aenter__(self):
         # TOKEN_SETTLE: beri jeda singkat supaya tidak request di milidetik yang sama dengan simpan token
@@ -118,44 +85,11 @@ class Discord:
 
     async def _req(self, method: str, path: str, _retry: int = 0, **kw):
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
-        request_id = secrets.token_hex(6)
-        diagnostic_started = time.monotonic()
-        trace_args = dict(origin=self.trace_origin, account_id=self.trace_account_id,
-                          request_id=request_id, path=path)
-        def http_log(event, source, status=None):
-            trace_http(self.token, event, source=source, status=status,
-                       method=method, path=path, request_id=request_id,
-                       origin=self.trace_origin, account_id=self.trace_account_id,
-                       proxy_used=bool(self.proxy), attempt=_retry,
-                       started_at=diagnostic_started)
-
-        track_response = path in {'/users/@me', '/users/@me/settings'}
-        denied = _denial_status(self.token)
-        if denied == 401:
-            http_log("denied", "cache", 401)
-            trace_token(self.token, 'response', source='cache', status=401, **trace_args)
-            self.last_response_source = "identity_denial_cache"
-            self.last_http_status = 401
-            _diagnostic("http_result", trace_id=self.trace_id, method=method,
-                        endpoint=_safe_endpoint(path), source=self.last_response_source,
-                        http_status=401, transport="proxy" if self.proxy else "direct")
-            return {"error": 401, "message": "Autentikasi identitas sebelumnya ditolak."}
-        if track_response:
-            trace_token(self.token, 'begin', **trace_args)
-        http_log("begin", "upstream")
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
-                http_log("response", "upstream", r.status)
-                if track_response or r.status in (401, 403):
-                    trace_token(self.token, 'response', source='discord', status=r.status, **trace_args)
                 self.last_response_source = "upstream"
                 self.last_http_status = r.status
-                _diagnostic("http_result", trace_id=self.trace_id, method=method,
-                            endpoint=_safe_endpoint(path), source="upstream", http_status=r.status,
-                            transport="proxy" if self.proxy else "direct")
                 if r.status in (401, 403):
-                    if r.status == 401 and method == "GET" and path == "/users/@me":
-                        _deny(self.token, 401)
                     return {"error": r.status, "message": "Autentikasi atau akses ditolak."}
                 txt = await r.text()
 
@@ -182,17 +116,11 @@ class Discord:
 
                 return json.loads(txt) if txt else {}
         except asyncio.CancelledError:
-            http_log("cancelled", "client")
             raise
         except Exception as e:  # network / proxy / timeout / json
-            http_log("exception", "client")
-            if track_response:
-                trace_token(self.token, 'response', source='network', status='NETWORK', **trace_args)
             self.last_response_source = "client_exception"
             self.last_http_status = None
-            _diagnostic("http_exception", trace_id=self.trace_id, method=method,
-                        endpoint=_safe_endpoint(path), exception_type=type(e).__name__,
-                        source="client_exception", transport="proxy" if self.proxy else "direct")
+            log.warning("Discord network request failed: %s", type(e).__name__)
             return {"error": "NETWORK", "message": "Koneksi gagal; detail sensitif disembunyikan."}
 
 
@@ -302,9 +230,6 @@ class GatewayClient:
             self._terminal(self.terminal_code)
             self._finished.set()
             return
-        if _denial_status(self.token) == 401:
-            self._finished.set()
-            return
         self._ready.clear()
         self._finished.clear()
         self._running = True
@@ -361,7 +286,6 @@ class GatewayClient:
         self.terminal_code = code
         _gateway_terminal[_credential_id(self.token)] = code
         self.token_invalid = code == 4004
-        trace_token(self.token, 'gateway_closed', origin='gateway', source='discord', status=code)
         self._running = False
         self.state = "auth_failed" if self.token_invalid else "configuration_failed"
         _diagnostic("gateway_terminal", close_code=code,
@@ -377,7 +301,7 @@ class GatewayClient:
     async def _run(self):
         delay = 5
         try:
-            while self._running and not self.terminal_code and _denial_status(self.token) != 401:
+            while self._running and not self.terminal_code:
                 self._connection_ready = False
                 self._ready_since = None
                 try:
@@ -400,7 +324,7 @@ class GatewayClient:
                     await self._stop_heartbeat()
                     self.ws = None
                     self._ready.clear()
-                if not self._running or self.terminal_code or _denial_status(self.token) == 401:
+                if not self._running or self.terminal_code:
                     break
                 if self._ready_since is not None and time.monotonic() - self._ready_since >= 60:
                     delay = 5
@@ -418,7 +342,7 @@ class GatewayClient:
     async def _connect(self):
         connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
         headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-A536E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9026 Chrome/108.0.5359.215 Electron/22.0.0 Safari/537.36",
             "Origin": "https://discord.com",
         }
         self.state = "connecting"
@@ -429,7 +353,7 @@ class GatewayClient:
                 self.ws = ws
                 try:
                     async for msg in ws:
-                        if not self._running or _denial_status(self.token) == 401:
+                        if not self._running:
                             break
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             await self._handle(ws, json.loads(msg.data))
@@ -489,7 +413,6 @@ class GatewayClient:
                         and parsed.port in (None, 443) and not parsed.query and not parsed.fragment
                         and parsed.path in ("", "/")):
                     self.resume_gateway_url = candidate.rstrip("/") + "/?v=10&encoding=json"
-            trace_token(self.token, 'gateway_ready', origin='gateway', source='discord')
             self.state = "ready"
             self._connection_ready = True
             self._ready_since = time.monotonic()
@@ -502,9 +425,6 @@ class GatewayClient:
         try:
             await asyncio.sleep(random.random() * self._heartbeat_interval)
             while self._running and not ws.closed:
-                if _denial_status(self.token) == 401:
-                    await ws.close(code=4000)
-                    return
                 if not self._heartbeat_ack:
                     _diagnostic("gateway_heartbeat_ack_timeout", gateway_id=self.gateway_id)
                     self._ready.clear()
@@ -529,13 +449,12 @@ class GatewayClient:
                 "token": self.token,
                 "capabilities": 16381,
                 "properties": {
-                    "os": "Android",
-                    "browser": "Chrome",
-                    "device": "Mobile",
-                    "system_locale": "id-ID",
-                    "browser_user_agent": "Mozilla/5.0 (Linux; Android 13; SM-A536E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-                    "browser_version": "120.0.0.0",
-                    "os_version": "13",
+                    "os": "Windows",
+                    "browser": "Discord Client",
+                    "device": "Desktop",
+                    "system_locale": "en-US",
+                    "browser_version": "22.0.0",
+                    "os_version": "10",
                 },
                 "presence": {
                     "status": p.get("status", "online"),
@@ -560,7 +479,7 @@ class GatewayClient:
 
     async def send_presence(self):
         if (self.ws and not self.ws.closed and self.state == "ready"
-                and not self.terminal_code and _denial_status(self.token) != 401):
+                and not self.terminal_code):
             await self.ws.send_str(json.dumps(self._build_presence()))
             return True
         return False
