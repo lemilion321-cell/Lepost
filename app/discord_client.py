@@ -101,13 +101,7 @@ RETRY_AFTER_CAP = 21600.0   # FIX-429: slowmode maks 6 jam
 
 _HEADERS = {
     "Content-Type": "application/json",
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-        "discord/1.0.9026 Chrome/108.0.5359.215 Electron/22.0.0 Safari/537.36"
-    ),
-    "X-Super-Properties": (
-        "eyJvcyI6IldpbmRvd3MiLCJicm93c2VyIjoiRGlzY29yZCBDbGllbnQiLCJkZXZpY2UiOiJEZXNrdG9wIiwic3lzdGVtX2xvY2FsZSI6ImVuLVVTIiwiY2xpZW50X3ZlcnNpb24iOiIxLjAuOTAyNiIsIm9zX3ZlcnNpb24iOiIxMC4wLjE5MDQ1Iiwib3NfYXJjaCI6Ing2NCIsImFwcF92ZXJzaW9uIjoiMS4wLjkwMjYifQ=="
-    ),
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 }
 
 
@@ -437,7 +431,7 @@ class GatewayClient:
     async def _connect(self):
         connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9026 Chrome/108.0.5359.215 Electron/22.0.0 Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             "Origin": "https://discord.com",
         }
         self.state = "connecting"

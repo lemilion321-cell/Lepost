@@ -2111,6 +2111,7 @@ function resetChannels(mode) {
 }
 
 async function loadGuilds(accId, mode, keepChannel = false) {
+  document.querySelectorAll('.err-box, .alert-error, [id$="-err"]').forEach(el => { el.textContent = ''; el.hidden = true; });
   const sel = $(`${mode}-guild`);
   if (!sel) return [];
   const req = ++state.reqId[mode];
