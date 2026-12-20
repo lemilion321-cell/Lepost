@@ -912,8 +912,6 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
     log.info("LEPOST_DIAG add_account_start trace_id=%s", diagnostic_id)
     try:
         token, proxy = data.token.strip(), data.proxy.strip()
-        if proxy:
-            _require_feature(db, user, "allow_proxy")
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
         # cek lisensi & limit akun (admin bebas)
@@ -925,22 +923,22 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
                 if cur >= ul.max_accounts:
                     raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
         diagnostic_stage = "identity_validation"
-        result = await _account_identity(user.id, token, proxy, 'account_add',
-                                         trace_id=diagnostic_id)
+        async with Discord(token, proxy) as dc:
+            dc.trace_id = diagnostic_id
+            dc.trace_origin = 'account_add'
+            result = await dc.me()
         if "error" in result:
             if result["error"] == 401:
                 raise HTTPException(400, "Token ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token")
         if not user.is_admin:
             ul = _lock_active_license(db, user)
-            if proxy and not ul.allow_proxy:
-                raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
             if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
                 raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
         diagnostic_stage = "database_save"
         a = Account(
             owner_id=user.id, label=data.label.strip(),
-            token_enc=_enc_token(token), proxy=proxy, token_valid=True, token_checked_at=utcnow(),
+            token_enc=_enc_token(token), proxy=proxy,
             discord_username=result.get("username", ""),
             dc_id=str(result.get("id", "")),
             dc_avatar=result.get("avatar", "") or "",
@@ -1007,21 +1005,19 @@ class AccountPatch(BaseModel):
 @router.patch("/accounts/{aid}")
 async def patch_account(aid: int, data: AccountPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, aid, user)
-    if data.proxy and data.proxy.strip():
-        _require_feature(db, user, "allow_proxy")
     if data.token is not None:
         token = data.token.strip()
-        proxy = data.proxy.strip() if data.proxy is not None else effective_account_proxy(db, acc)
+        proxy = data.proxy.strip() if data.proxy is not None else (acc.proxy or "")
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
-        result = await _account_identity(user.id, token, proxy, 'account_replace',
-                                         account_id=aid)
+        async with Discord(token, proxy) as dc:
+            dc.trace_origin = 'account_replace'
+            dc.trace_account_id = aid
+            result = await dc.me()
         if "error" in result:
             if result["error"] == 401:
                 raise HTTPException(400, "Token baru ga valid / udah mati (401)")
             _discord_fail(result, "Gagal cek token baru")
-        acc.token_valid = True
-        acc.token_checked_at = utcnow()
         acc.token_enc = _enc_token(token)
         acc.discord_username = result.get("username", acc.discord_username)
         acc.dc_id = str(result.get("id", getattr(acc, "dc_id", "") or ""))
