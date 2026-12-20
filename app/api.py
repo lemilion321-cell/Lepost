@@ -1048,8 +1048,9 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
 @router.get("/fetch/guilds/{account_id}")
 async def fetch_guilds(account_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.get_guilds()
+    with trace_scope('account_guilds', account_id):
+        async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
+            res = await dc.get_guilds()
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil server")
     return sorted(
@@ -1066,8 +1067,9 @@ async def fetch_channels(
     if not guild_id.isdigit():
         raise HTTPException(400, "Guild ID ga valid")
     acc = _get_account(db, account_id, user)
-    async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
-        res = await dc.get_channels(guild_id)
+    with trace_scope('account_channels', account_id):
+        async with Discord(_dec_token(acc.token_enc), effective_account_proxy(db, acc)) as dc:
+            res = await dc.get_channels(guild_id)
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil channel")
     text_ch = sorted(

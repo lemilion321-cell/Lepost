@@ -13,7 +13,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from config import DISCORD_API
-from app.token_diagnostics import trace_http, trace_context, trace_token
+from app.token_diagnostics import trace_http, trace_context, trace_token, response_error_code
 
 log = logging.getLogger("autopost.discord")
 
@@ -147,21 +147,27 @@ class Discord:
         """Return JSON Discord kalau sukses, atau {"error": status, "message": str}."""
         started_at = time.monotonic()
         request_id = secrets.token_hex(6)
-        def record(event, *, source='client', status=None):
+        def record(event, *, source='client', status=None, response_text=None,
+                   auth_failure=None, error_kind=None):
             # Observability only: the request, headers, body and retries stay unchanged.
             try:
                 trace_http(self.token, event, source=source, method=method, path=path,
                            request_id=request_id, origin=self.trace_origin,
                            account_id=self.trace_account_id, proxy_used=bool(self.proxy),
-                           attempt=_retry, started_at=started_at, status=status)
+                           attempt=_retry, started_at=started_at, status=status,
+                           response_code=response_error_code(response_text), auth_failure=auth_failure,
+                           error_kind=error_kind)
             except Exception:
                 pass
         record('begin')
         try:
             async with self.session.request(method, DISCORD_API + path, **kw) as r:
-                record('response', source='upstream', status=r.status)
                 txt = await r.text()
                 classified = _classify_http_error(r.status, r.headers, txt, r.url)
+                record('response', source='upstream', status=r.status,
+                       response_text=txt if classified else None,
+                       auth_failure=classified.get('auth_failure') if classified else None,
+                       error_kind=classified.get('error') if classified else None)
                 self.last_response_source = classified['source'] if classified else "upstream"
                 self.last_http_status = r.status
                 if classified is not None:
