@@ -2060,8 +2060,7 @@ function setupTokenCheck() {
       }
     }, 800);
   };
-  input.addEventListener('input', scheduleCheck);
-  $('acc-proxy')?.addEventListener('input', scheduleCheck);
+  // Disabled auto check-token on paste/input to prevent double Discord API calls
   $('form-acc-dlg')?.addEventListener('reset', cancelTokenCheck);
 }
 
