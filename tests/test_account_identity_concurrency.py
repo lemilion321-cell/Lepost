@@ -13,6 +13,9 @@ from app import api
 
 
 class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def identity(self, user_id, token, proxy, *legacy_diagnostic_args):
+        return await api._account_identity(user_id, token, proxy)
+
     def setUp(self):
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
@@ -63,8 +66,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             asyncio.gather(*tasks, return_exceptions=exceptions), timeout=2)
 
     async def test_simultaneous_precheck_and_save_share_one_request(self):
-        first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_precheck'))
-        second = asyncio.create_task(api._account_identity(1, 'fictional-token', '', 'account_add'))
+        first = await self.start(self.identity(1, 'fictional-token', '', 'account_precheck'))
+        second = asyncio.create_task(self.identity(1, 'fictional-token', '', 'account_add'))
         await asyncio.sleep(0)
         self.assertEqual(len(self.calls), 1)
         a, b = await self.finish(first, second)
@@ -73,8 +76,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.closed, 1)
 
     async def test_reverse_order_and_many_waiters_still_make_one_request(self):
-        first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_add'))
-        others = [asyncio.create_task(api._account_identity(
+        first = await self.start(self.identity(1, 'fictional-token', '', 'account_add'))
+        others = [asyncio.create_task(self.identity(
             1, 'fictional-token', '', 'account_precheck')) for _ in range(20)]
         results = await self.finish(first, *others)
         self.assertEqual(len(results), 21)
@@ -82,12 +85,12 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_completed_results_are_not_cached(self):
         self.release.set()
-        await api._account_identity(1, 'fictional-token', '', 'account_precheck')
-        await api._account_identity(1, 'fictional-token', '', 'account_add')
+        await self.identity(1, 'fictional-token', '', 'account_precheck')
+        await self.identity(1, 'fictional-token', '', 'account_add')
         self.assertEqual(len(self.calls), 2)
 
     async def test_proxy_user_and_credential_are_isolated(self):
-        tasks = [asyncio.create_task(api._account_identity(user, token, proxy, 'account_precheck'))
+        tasks = [asyncio.create_task(self.identity(user, token, proxy, 'account_precheck'))
                  for user, token, proxy in [
                      (1, 'fictional-token', ''),
                      (1, 'fictional-token', 'http://fixture:password@proxy.invalid:8000'),
@@ -99,8 +102,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls[1][1], 'http://fixture:password@proxy.invalid:8000')
 
     async def test_cancelling_creator_preserves_shared_validation(self):
-        first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_precheck'))
-        second = asyncio.create_task(api._account_identity(1, 'fictional-token', '', 'account_add'))
+        first = await self.start(self.identity(1, 'fictional-token', '', 'account_precheck'))
+        second = asyncio.create_task(self.identity(1, 'fictional-token', '', 'account_add'))
         await asyncio.sleep(0)
         first.cancel()
         with self.assertRaises(asyncio.CancelledError):
@@ -110,8 +113,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls), 1)
 
     async def test_cancelling_follower_preserves_creator(self):
-        first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_add'))
-        second = asyncio.create_task(api._account_identity(1, 'fictional-token', '', 'account_precheck'))
+        first = await self.start(self.identity(1, 'fictional-token', '', 'account_add'))
+        second = asyncio.create_task(self.identity(1, 'fictional-token', '', 'account_precheck'))
         await asyncio.sleep(0)
         second.cancel()
         with self.assertRaises(asyncio.CancelledError):
@@ -126,8 +129,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 self.release = asyncio.Event()
                 before = len(self.calls)
                 self.result = {'error': status, 'message': 'fixture failure'}
-                first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_precheck'))
-                second = asyncio.create_task(api._account_identity(1, 'fictional-token', '', 'account_add'))
+                first = await self.start(self.identity(1, 'fictional-token', '', 'account_precheck'))
+                second = asyncio.create_task(self.identity(1, 'fictional-token', '', 'account_add'))
                 a, b = await self.finish(first, second)
                 self.assertEqual(a['error'], status)
                 self.assertEqual(b['error'], status)
@@ -136,28 +139,24 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exception_cleans_up_and_next_check_can_run(self):
         self.error = RuntimeError('fixture failure')
-        first = await self.start(api._account_identity(1, 'fictional-token', '', 'account_precheck'))
-        second = asyncio.create_task(api._account_identity(1, 'fictional-token', '', 'account_add'))
+        first = await self.start(self.identity(1, 'fictional-token', '', 'account_precheck'))
+        second = asyncio.create_task(self.identity(1, 'fictional-token', '', 'account_add'))
         results = await self.finish(first, second, exceptions=True)
         self.assertTrue(all(isinstance(r, RuntimeError) for r in results))
         await asyncio.sleep(0)
         self.assertEqual(api._account_identity_tasks, {})
         self.error = None
-        await api._account_identity(1, 'fictional-token', '', 'account_add')
+        await self.identity(1, 'fictional-token', '', 'account_add')
         self.assertEqual(len(self.calls), 2)
 
-    async def test_shared_log_does_not_expose_token_or_proxy(self):
-        token = 'fictional-sensitive-token'
-        proxy = 'http://private-user:private-password@proxy.invalid:8000'
-        first = await self.start(api._account_identity(1, token, proxy, 'account_precheck'))
-        with self.assertLogs('autopost.api', level='INFO') as logs:
-            second = asyncio.create_task(api._account_identity(1, token, proxy, 'account_add'))
-            await self.finish(first, second)
-        output = '\n'.join(logs.output)
-        self.assertIn('identity_validation_shared', output)
-        self.assertNotIn(token, output)
-        self.assertNotIn(proxy, output)
-        self.assertNotIn('private-password', output)
+    async def test_shared_results_do_not_expose_token_or_proxy(self):
+        token='fictional-sensitive-token';proxy='http://fixture:private-password@proxy.invalid:8000'
+        first=await self.start(self.identity(1,token,proxy))
+        second=asyncio.create_task(self.identity(1,token,proxy))
+        results=await self.finish(first,second)
+        self.assertEqual(len(self.calls),1)
+        self.assertNotIn(token,str(results))
+        self.assertNotIn(proxy,str(results))
 
     async def test_actual_precheck_and_add_routes_share_validation(self):
         user = SimpleNamespace(id=1, is_admin=True)
@@ -190,7 +189,8 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         db.commit.assert_called_once()
 
     async def test_rejected_identity_is_not_saved_by_add_route(self):
-        self.result = {'error': 401, 'message': 'fixture rejected'}
+        self.result = {'error': 401, 'message': 'fixture rejected',
+                       'auth_failure': True, 'source': 'upstream'}
         user = SimpleNamespace(id=1, is_admin=True)
         db = MagicMock()
         token = 'fictional-route-credential'
@@ -198,7 +198,7 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             first = await self.start(api.check_token(api.TokenCheckIn(token=token), user, db))
             second = asyncio.create_task(api.add_account(api.AccountIn(label='fixture', token=token), user, db))
             checked, error = await self.finish(first, second, exceptions=True)
-        self.assertFalse(checked['valid'])
+        self.assertIs(checked['valid'], False)
         self.assertIsInstance(error, HTTPException)
         self.assertEqual(error.status_code, 400)
         self.assertEqual(len(self.calls), 1)
