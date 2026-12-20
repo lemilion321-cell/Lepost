@@ -132,6 +132,7 @@ function toast(msg, isErr = false) {
       panel.firstElementChild?.after(error);
     }
     error.textContent = msg;
+    error.hidden = false;
     error.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     clearTimeout(toastTimer);
     t.classList.remove('show');
@@ -1148,6 +1149,19 @@ function initLandingCountdown(landing) {
 }
 
 /* ───────── dialog ───────── */
+function clearDialogErrors(root) {
+  root?.querySelectorAll('.dialog-feedback, .err-box, .alert-error, [id$="-err"], #acc-token-status').forEach(message => {
+    message.textContent = '';
+    message.hidden = true;
+  });
+}
+
+document.addEventListener('reset', event => {
+  if (['form-acc-dlg', 'form-edit-token', 'form-post'].includes(event.target.id)) {
+    clearDialogErrors(event.target.closest('.overlay, .dialog-overlay'));
+  }
+}, true);
+
 function openDialog(id, opener) {
   // Kalau suspended, hanya boleh buka dialog lisensi & admin
   if (state.me && state.me.is_suspended && id !== 'dlg-lic' && id !== 'dlg-admin' && id !== 'dlg-confirm') {
@@ -1160,7 +1174,7 @@ function openDialog(id, opener) {
     return;
   }
   const d = $(id); if (!d) return;
-  d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
+  clearDialogErrors(d);
   state.openers[id] = opener || document.activeElement;
   d.hidden = false;
   if (id === 'dlg-post') {
@@ -1172,10 +1186,11 @@ function openDialog(id, opener) {
   (d.querySelector('[data-autofocus]') || d.querySelector(FOCUSABLE))?.focus({preventScroll: true});
 }
 function closeDialog(id) {
-  const d = $(id); if (!d || d.hidden) return;
+  const d = $(id); if (!d) return;
+  clearDialogErrors(d);
+  if (d.hidden) return;
   if (id === 'dlg-add-acc') cancelTokenCheck();
   d.hidden = true;
-  d.querySelectorAll('.dialog-feedback').forEach(message => message.remove());
   if (!topOverlay()) document.body.classList.remove('lock');
   if (id === 'dlg-post') resetPostForm();
   if (id === 'dlg-bypass') resetBypassForm();
@@ -1793,14 +1808,12 @@ async function refreshAccountStatusView() {
   if (await loadAccounts()) renderAccountList(true);
 }
 
-function accountTokenBadge(account, now = Date.now()) {
+function accountTokenBadge(account) {
   const title = 'Hasil pemeriksaan terakhir, bukan status sesi langsung';
   if (account.token_valid === false) {
     return {className: 'badge badge-danger', label: 'TOKEN INVALID', title};
   }
-  const checkedAt = Date.parse(account.token_checked_at);
-  const age = now - checkedAt;
-  if (account.token_valid === true && Number.isFinite(checkedAt) && age >= 0 && age < 300000) {
+  if (account.token_valid === true) {
     return {className: 'badge badge-ok', label: 'TERAKHIR VALID', title};
   }
   return {className: 'badge', label: 'BELUM TERVERIFIKASI', title};
@@ -2014,7 +2027,7 @@ async function submitEditToken(e) {
     await api(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ token }) });
     closeDialog('dlg-edit-token');
     await loadAccounts();
-    renderAccountList();
+    renderAccountList(true);
     toast('Token berhasil diganti. Query yang pakai akun ini akan pakai token baru.');
   } catch (err) { toast(err.message, true); }
   finally { setBusy(btn, false); }
@@ -2111,7 +2124,7 @@ function resetChannels(mode) {
 }
 
 async function loadGuilds(accId, mode, keepChannel = false) {
-  document.querySelectorAll('.err-box, .alert-error, [id$="-err"]').forEach(el => { el.textContent = ''; el.hidden = true; });
+  clearDialogErrors($(`dlg-${mode}`));
   const sel = $(`${mode}-guild`);
   if (!sel) return [];
   const req = ++state.reqId[mode];
@@ -2126,6 +2139,7 @@ async function loadGuilds(accId, mode, keepChannel = false) {
   try {
     const guilds = await api(`/fetch/guilds/${accId}`);
     if (req !== state.reqId[mode]) return [];
+    clearDialogErrors($(`dlg-${mode}`));
     setSelect(sel, guilds.map(g => [g.id, g.name]), 'Pilih server');
     sel.disabled = false;
     return guilds;

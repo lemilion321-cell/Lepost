@@ -1025,7 +1025,8 @@ async def sync_account_profile(aid: int, user: User = Depends(current_user), db:
     with trace_scope('account_profile', aid):
         async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
             result = await dc.me()
-    record_auth_observation(db, acc.id, encrypted, result, checked_at)
+    record_auth_observation(db, acc.id, encrypted, result, checked_at,
+                            authenticated=isinstance(result, dict) and bool(result.get('id')))
     if "error" in result:
         raise HTTPException(400, "Sinkronisasi profil gagal atau akses ditolak.")
     acc.discord_username = result.get("username", acc.discord_username)
@@ -1042,7 +1043,8 @@ async def fetch_guilds(account_id: int, user: User = Depends(current_user), db: 
     with trace_scope('account_guilds', account_id):
         async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
             res = await dc.get_guilds()
-    record_auth_observation(db, acc.id, encrypted, res, checked_at)
+    record_auth_observation(db, acc.id, encrypted, res, checked_at,
+                            authenticated=isinstance(res, list))
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil server")
     return sorted(
@@ -1064,7 +1066,8 @@ async def fetch_channels(
     with trace_scope('account_channels', account_id):
         async with Discord(_dec_token(encrypted), effective_account_proxy(db, acc)) as dc:
             res = await dc.get_channels(guild_id)
-    record_auth_observation(db, acc.id, encrypted, res, checked_at)
+    record_auth_observation(db, acc.id, encrypted, res, checked_at,
+                            authenticated=isinstance(res, list))
     if not isinstance(res, list):
         _discord_fail(res, "Gagal ambil channel")
     text_ch = sorted(
