@@ -159,6 +159,7 @@ async def backfill_account_profiles():
             (account.id, account.token_enc, effective_account_proxy(db, account))
             for account in db.query(Account).filter(
                 Account.deleted_at.is_(None),
+                Account.token_quarantined.is_(False),
                 (Account.dc_id.is_(None)) | (Account.dc_id == "")
             ).all()
         ]
@@ -173,6 +174,7 @@ async def backfill_account_profiles():
                     Account.id == account_id,
                     Account.deleted_at.is_(None),
                     Account.token_enc == encrypted,
+                    Account.token_quarantined.is_(False),
                     (Account.dc_id.is_(None)) | (Account.dc_id == "")
                 ).update({
                     Account.dc_id: str(result["id"]),
@@ -263,7 +265,7 @@ async def lifespan(app: FastAPI):
         from app.credentials import CredentialError, decrypt_credential
         with SessionLocal() as db:
             unreadable = 0
-            for account in db.query(Account).filter(Account.deleted_at.is_(None)).all():
+            for account in db.query(Account).filter(Account.deleted_at.is_(None), Account.token_quarantined.is_(False)).all():
                 try:
                     decrypt_credential(account.token_enc)
                 except CredentialError:

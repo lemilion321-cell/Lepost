@@ -46,10 +46,10 @@ def _require_license(db: Session, user: User):
 
 @router.get("/accounts/{account_id}/auto-reply")
 def get_settings(account_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _owned_account(db, user, account_id)
+    account = _owned_account(db, user, account_id)
     setting = db.get(AutoReplySetting, account_id)
     return {
-        "enabled": setting.enabled if setting else False,
+        "enabled": bool(setting and setting.enabled and not account.token_quarantined),
         "message": setting.message if setting else "",
         "cooldown_seconds": setting.cooldown_seconds if setting else 300,
     }
@@ -57,7 +57,9 @@ def get_settings(account_id: int, user: User = Depends(current_user), db: Sessio
 
 @router.put("/accounts/{account_id}/auto-reply")
 def save_settings(account_id: int, data: AutoReplyInput, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _owned_account(db, user, account_id)
+    account = _owned_account(db, user, account_id)
+    if data.enabled and account.token_quarantined:
+        raise HTTPException(409, "Token disimpan lokal; Auto Reply tidak dapat diaktifkan untuk akun ini.")
     _require_license(db, user)
     message = data.message.strip()
     if data.enabled and not message:

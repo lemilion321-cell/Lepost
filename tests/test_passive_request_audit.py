@@ -95,16 +95,12 @@ class PassiveRequestAuditTests(unittest.IsolatedAsyncioTestCase):
                 raise ValueError()
         self.assertEqual(trace_context(), ('unspecified', None))
 
-    async def test_precheck_attributes_shared_identity_task(self):
-        observed = []
-        async def identity(*args):
-            observed.append(trace_context())
-            return {'id': '123', 'username': 'fixture'}
-        with patch.object(api, '_account_identity', side_effect=identity):
+    async def test_precheck_never_starts_an_identity_task(self):
+        with patch.object(api, '_account_identity', new_callable=AsyncMock) as identity:
             result = await api.check_token(api.TokenCheckIn(token='fictional'),
                                           user=MagicMock(id=1), db=MagicMock())
-        self.assertTrue(result['valid'])
-        self.assertEqual(observed, [('account_precheck', None)])
+        self.assertIsNone(result['valid'])
+        identity.assert_not_awaited()
         self.assertEqual(trace_context(), ('unspecified', None))
 
     async def test_gateway_terminal_can_be_correlated_without_exposing_token(self):

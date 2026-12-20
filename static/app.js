@@ -2001,7 +2001,7 @@ async function submitEditToken(e) {
     closeDialog('dlg-edit-token');
     await loadAccounts();
     renderAccountList();
-    toast('Token berhasil diganti. Query yang pakai akun ini akan pakai token baru.');
+    toast('Token disimpan lokal. Akun belum diverifikasi dan otomasi ditahan.');
   } catch (err) { toast(err.message, true); }
   finally { setBusy(btn, false); }
 }
@@ -2024,44 +2024,13 @@ function setupTokenCheck() {
   const input = $('acc-token');
   const status = $('acc-token-status');
   if (!input || !status) return;
-  const scheduleCheck = () => {
+  input.addEventListener('input', () => {
     cancelTokenCheck();
-    const token = input.value.trim();
-    const proxy = $('acc-proxy')?.value.trim() || '';
-    if (token.length < 20 || $('dlg-add-acc')?.hidden) return;
-    const generation = _tokenCheckGeneration;
-    const isCurrent = () => generation === _tokenCheckGeneration &&
-      !$('dlg-add-acc')?.hidden && input.value.trim() === token &&
-      ($('acc-proxy')?.value.trim() || '') === proxy;
-    status.style.color = 'var(--muted)';
-    status.textContent = 'Mengecek token...';
-    _tokenCheckTimer = setTimeout(async () => {
-      _tokenCheckTimer = null;
-      if (!isCurrent()) return;
-      try {
-        const result = await api('/accounts/check-token', {
-          method: 'POST', body: JSON.stringify({token, proxy}),
-        });
-        if (!isCurrent()) return;
-        if (result.valid === true) {
-          status.style.color = 'var(--go)';
-          status.textContent = `✓ Valid — @${result.username || ''}`;
-        } else if (result.valid === false) {
-          status.style.color = 'var(--stop)';
-          status.textContent = `✗ ${result.message || 'Token tidak valid'}`;
-        } else {
-          status.style.color = 'var(--muted)';
-          status.textContent = result.message || 'Validitas token belum terkonfirmasi.';
-        }
-      } catch (error) {
-        if (!isCurrent()) return;
-        status.style.color = 'var(--muted)';
-        status.textContent = `Pemeriksaan gagal: ${error.message}`;
-      }
-    }, 800);
-  };
-  input.addEventListener('input', scheduleCheck);
-  $('acc-proxy')?.addEventListener('input', scheduleCheck);
+    if (input.value.trim()) {
+      status.style.color = 'var(--muted)';
+      status.textContent = 'Token akan disimpan lokal, belum diverifikasi atau dipakai ke Discord.';
+    }
+  });
   $('form-acc-dlg')?.addEventListener('reset', cancelTokenCheck);
 }
 
@@ -2083,7 +2052,7 @@ async function submitAccount(e) {
     await loadAccounts();
     renderAccountList(true);
     loadStats();
-    toast('Akun ditambahkan.');
+    toast('Akun disimpan lokal dan belum diverifikasi.');
   } catch (err) { toast(err.message, true); }
   finally { setBusy(btn, false); }
 }

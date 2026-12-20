@@ -246,6 +246,11 @@ def _load_cfg(q_id: int):
             targets = json.loads(q.bypass_data or "[]")
         except ValueError:
             targets = []
+        if db.query(Account.id).filter(
+            Account.id.in_([target.get('account_id') for target in targets]),
+            Account.token_quarantined.is_(True), Account.deleted_at.is_(None),
+        ).first():
+            return None
         active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
         targets = [target for target in targets if target.get('account_id') in active_ids]
         try:
@@ -274,7 +279,7 @@ def _load_acc(acc_id):
     db = SessionLocal()
     try:
         a = db.get(Account, acc_id)
-        if not a or a.deleted_at is not None:
+        if not a or a.deleted_at is not None or a.token_quarantined:
             return None
         return {"id": a.id, "credential_version": a.token_enc,
                 "label": a.label, "token": _dec_token(a.token_enc),
@@ -306,6 +311,11 @@ def _posting_allowed(q_id: int) -> bool:
             return False
         try:
             targets = json.loads(query.bypass_data or "[]")
+            if db.query(Account.id).filter(
+                Account.id.in_([target.get('account_id') for target in targets]),
+                Account.token_quarantined.is_(True), Account.deleted_at.is_(None),
+            ).first():
+                return False
             active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
             targets = [target for target in targets if target.get('account_id') in active_ids]
             if len(targets) < (2 if query.query_type == 'bypass' else 1):
@@ -341,6 +351,7 @@ def _record_credential_rejection(acc, result, checked_at):
         with SessionLocal() as db:
             db.query(Account).filter(
                 Account.id == acc['id'], Account.token_enc == acc['credential_version'],
+                Account.token_quarantined.is_(False),
                 Account.deleted_at.is_(None),
                 or_(Account.token_checked_at.is_(None), Account.token_checked_at <= checked_at),
             ).update({Account.token_valid: False, Account.token_checked_at: checked_at},
@@ -720,7 +731,7 @@ def _load_acc_presence(acc_id: int):
     db = SessionLocal()
     try:
         a = db.get(Account, acc_id)
-        if not a or a.deleted_at is not None or a.token_valid is False:
+        if not a or a.deleted_at is not None or a.token_quarantined or a.token_valid is False:
             return None
         owner = db.get(User, a.owner_id)
         license_row = db.query(UserLicense).filter_by(user_id=a.owner_id).first()
@@ -797,6 +808,7 @@ def _mark_gateway_auth_failed(acc_id, credential_version):
     with SessionLocal() as db:
         db.query(Account).filter(
             Account.id == acc_id, Account.token_enc == credential_version,
+            Account.token_quarantined.is_(False),
             Account.deleted_at.is_(None),
         ).update({Account.token_valid: False, Account.token_checked_at: utcnow()},
                  synchronize_session=False)
@@ -902,7 +914,8 @@ async def restart_gateway(acc_id: int):
 async def start_all_gateways():
     with SessionLocal() as db:
         ids = [a.id for a in db.query(Account).filter(
-            Account.keep_online == 1, Account.deleted_at.is_(None)).all()]
+            Account.keep_online == 1, Account.deleted_at.is_(None),
+            Account.token_quarantined.is_(False)).all()]
     for account_id in ids:
         try:
             await reconcile_account_gateway(account_id)
