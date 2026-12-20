@@ -1808,14 +1808,12 @@ async function refreshAccountStatusView() {
   if (await loadAccounts()) renderAccountList(true);
 }
 
-function accountTokenBadge(account, now = Date.now()) {
+function accountTokenBadge(account) {
   const title = 'Hasil pemeriksaan terakhir, bukan status sesi langsung';
   if (account.token_valid === false) {
     return {className: 'badge badge-danger', label: 'TOKEN INVALID', title};
   }
-  const checkedAt = Date.parse(account.token_checked_at);
-  const age = now - checkedAt;
-  if (account.token_valid === true && Number.isFinite(checkedAt) && age >= 0 && age < 300000) {
+  if (account.token_valid === true) {
     return {className: 'badge badge-ok', label: 'TERAKHIR VALID', title};
   }
   return {className: 'badge', label: 'BELUM TERVERIFIKASI', title};

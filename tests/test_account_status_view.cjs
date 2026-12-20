@@ -17,7 +17,7 @@ function fixture() {
   return {context, requests};
 }
 
-test('badges distinguish confirmed rejection, unknown, and recent historical success', () => {
+test('badges preserve stored success across elapsed time and missing timestamps', () => {
   const {context: c} = fixture();
   const now = Date.now();
   const badge = (valid, time) => c.accountTokenBadge({token_valid: valid, token_checked_at: time}, now).label;
@@ -25,7 +25,7 @@ test('badges distinguish confirmed rejection, unknown, and recent historical suc
   assert.equal(badge(null, new Date(now).toISOString()), 'BELUM TERVERIFIKASI');
   assert.equal(badge(true, new Date(now - 1000).toISOString()), 'TERAKHIR VALID');
   for (const timestamp of [null, 'invalid', new Date(now - 300000).toISOString(), new Date(now + 1000).toISOString()]) {
-    assert.equal(badge(true, timestamp), 'BELUM TERVERIFIKASI');
+    assert.equal(badge(true, timestamp), 'TERAKHIR VALID');
   }
 });
 
