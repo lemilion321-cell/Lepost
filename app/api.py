@@ -11,7 +11,6 @@ import re
 import ipaddress
 import logging
 import math
-import random
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
@@ -27,14 +26,7 @@ from app.discord_client import Discord, is_credential_rejection
 from app.credentials import CredentialError, decrypt_credential
 from app.token_diagnostics import trace_scope, trace_token
 from app.models import User, Account, Query, Log, UserLicense, SupportTicket, SupportMessage, AuditLog, AdminStaff, AdminNote, LoginAttempt, get_db, utcnow, Base, engine, SessionLocal, effective_account_proxy
-from config import TOKEN_ENC_KEY, PROXY_POOL
-
-
-def _auto_proxy() -> str:
-    """Proxy otomatis dari pool (kalau dikonfigurasi) buat akun yang client gak isi
-    proxy sendiri. Transparan buat client, gak melewati pengecekan lisensi allow_proxy
-    karena ini infrastruktur internal, bukan fitur yang mereka pilih/liat."""
-    return random.choice(PROXY_POOL) if PROXY_POOL else ""
+from config import TOKEN_ENC_KEY
 
 _fernet = Fernet(TOKEN_ENC_KEY)
 
@@ -885,8 +877,6 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
     token, proxy = data.token.strip(), data.proxy.strip()
     if proxy:
         _require_feature(db, user, "allow_proxy")
-    else:
-        proxy = _auto_proxy()
     if not token:
         raise HTTPException(400, "Token kosong")
     with trace_scope('account_precheck'):
@@ -900,11 +890,8 @@ async def check_token(data: TokenCheckIn, user: User = Depends(current_user), db
 @router.post("/accounts")
 async def add_account(data: AccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     token, proxy = data.token.strip(), data.proxy.strip()
-    proxy_explicit = bool(proxy)
     if proxy:
         _require_feature(db, user, "allow_proxy")
-    else:
-        proxy = _auto_proxy()
     if proxy and not PROXY_RE.match(proxy):
         raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
     # cek lisensi & limit akun (admin bebas)
@@ -923,7 +910,7 @@ async def add_account(data: AccountIn, user: User = Depends(current_user), db: S
         _discord_fail(result, "Gagal cek token")
     if not user.is_admin:
         ul = _lock_active_license(db, user)
-        if proxy_explicit and not ul.allow_proxy:
+        if proxy and not ul.allow_proxy:
             raise HTTPException(403, "Fitur proxy belum aktif pada lisensi kamu.")
         if ul.max_accounts > 0 and _user_account_count(db, user.id) >= ul.max_accounts:
             raise HTTPException(403, f"Sudah mencapai limit {ul.max_accounts} akun")
@@ -995,8 +982,6 @@ async def patch_account(aid: int, data: AccountPatch, user: User = Depends(curre
     if data.token is not None:
         token = data.token.strip()
         proxy = data.proxy.strip() if data.proxy is not None else effective_account_proxy(db, acc)
-        if not proxy:
-            proxy = _auto_proxy()
         if proxy and not PROXY_RE.match(proxy):
             raise HTTPException(400, "Format proxy salah (contoh: socks5://user:pass@host:1080)")
         with trace_scope('account_replace', aid):

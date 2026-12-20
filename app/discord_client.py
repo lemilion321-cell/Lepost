@@ -129,8 +129,6 @@ class Discord:
         self.trace_origin, self.trace_account_id = trace_context()
 
     async def __aenter__(self):
-        # TOKEN_SETTLE: beri jeda singkat supaya tidak request di milidetik yang sama dengan simpan token
-        await asyncio.sleep(0.5)
         connector = ProxyConnector.from_url(self.proxy) if self.proxy else None
         self.session = aiohttp.ClientSession(
             connector=connector,
