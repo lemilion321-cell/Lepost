@@ -6,12 +6,29 @@ import logging
 import secrets
 import time
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 _log = logging.getLogger('autopost.token_flow')
 _http_log = logging.getLogger('autopost.http_trace')
 _process_key = secrets.token_bytes(32)
+_trace_context = ContextVar('lepost_token_trace', default=('unspecified', None))
 _ORIGINS = {'unspecified', 'account_precheck', 'account_add', 'account_replace',
             'account_validate', 'account_profile', 'account_presence', 'gateway'}
+
+
+@contextmanager
+def trace_scope(origin, account_id=None):
+    marker = _trace_context.set((origin if origin in _ORIGINS else 'unspecified',
+                                 account_id if isinstance(account_id, int) else None))
+    try:
+        yield
+    finally:
+        _trace_context.reset(marker)
+
+
+def trace_context():
+    return _trace_context.get()
 
 
 def token_reference(token):
