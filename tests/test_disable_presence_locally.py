@@ -63,30 +63,28 @@ class DisablePresenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 404)
         self.assertEqual(self.acc.keep_online, 1)
 
-    async def test_local_token_replacement_preserves_preferences_and_stops_gateway(self):
+    async def test_dec8_token_replacement_preserves_presence_settings(self):
         client = self.client({'id': '123456', 'username': 'fixture'})
         with patch('app.api.Discord', return_value=client), patch(
                 'app.worker.stop_gateway', new_callable=AsyncMock) as stop, patch(
                 'app.worker.restart_gateway', new_callable=AsyncMock) as restart:
             await api.patch_account(self.acc.id, api.AccountPatch(token='fictional-new-credential'), self.owner, self.db)
-            stop.assert_awaited_once_with(self.acc.id, force=True)
+            stop.assert_not_awaited()
             restart.assert_not_awaited()
         self.db.refresh(self.acc)
         self.assertEqual((self.acc.keep_online, self.acc.discord_status, self.acc.discord_custom_text,
                           self.acc.discord_custom_emoji), (1, 'idle', 'old', 'old'))
         client.set_custom_status.assert_not_awaited()
 
-    async def test_pending_token_replacement_never_contacts_discord(self):
+    async def test_rejected_token_replacement_preserves_stored_settings(self):
         before = self.acc.token_enc
-        with patch('app.api.Discord') as discord, patch(
+        with patch('app.api.Discord', return_value=self.client({'error': 401})), patch(
                 'app.worker.stop_gateway', new_callable=AsyncMock) as stop:
-            await api.patch_account(self.acc.id, api.AccountPatch(token='fictional-pending-credential'), self.owner, self.db)
-            discord.assert_not_called()
-            stop.assert_awaited_once_with(self.acc.id, force=True)
+            with self.assertRaises(HTTPException):
+                await api.patch_account(self.acc.id, api.AccountPatch(token='fictional-rejected-credential'), self.owner, self.db)
+            stop.assert_not_awaited()
         self.db.refresh(self.acc)
         self.assertEqual((self.acc.token_enc, self.acc.keep_online, self.acc.discord_custom_text), (before, 1, 'old'))
-        self.assertTrue(self.acc.token_quarantined)
-        self.assertEqual(api._dec_token(self.acc.pending_token_enc), 'fictional-pending-credential')
 
     async def test_label_edit_does_not_change_presence(self):
         with patch('app.api.Discord') as discord, patch('app.worker.stop_gateway', new_callable=AsyncMock) as stop:

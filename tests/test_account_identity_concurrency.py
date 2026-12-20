@@ -158,53 +158,52 @@ class IdentityConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(token,str(results))
         self.assertNotIn(proxy,str(results))
 
-    async def test_actual_precheck_and_add_are_local_even_when_simultaneous(self):
+    async def test_actual_precheck_and_add_routes_share_validation(self):
         user = SimpleNamespace(id=1, is_admin=True)
         db = MagicMock()
         db.add.side_effect = lambda account: setattr(account, 'id', 123)
         token = 'fictional-route-credential'
         with patch.object(api, '_require_active_license'):
-            checked, saved = await asyncio.gather(
-                api.check_token(api.TokenCheckIn(token=token), user, db),
-                api.add_account(api.AccountIn(label='fixture', token=token), user, db))
-        self.assertIsNone(checked['valid'])
+            first = await self.start(api.check_token(api.TokenCheckIn(token=token), user, db))
+            second = asyncio.create_task(api.add_account(api.AccountIn(label='fixture', token=token), user, db))
+            checked, saved = await self.finish(first, second)
+        self.assertTrue(checked['valid'])
         self.assertEqual(saved['id'], 123)
-        self.assertEqual(saved['credential_state'], 'stored_locally')
-        self.assertEqual(len(self.calls), 0)
+        self.assertEqual(len(self.calls), 1)
         db.commit.assert_called_once()
 
-    async def test_actual_precheck_and_replace_do_not_validate_or_start_gateway(self):
+    async def test_actual_precheck_and_replace_routes_share_validation(self):
         user = SimpleNamespace(id=1, is_admin=True)
-        account = SimpleNamespace(id=4, label='fixture', discord_username='old',
-                                  token_enc='OLD_CIPHERTEXT', proxy='')
+        account = SimpleNamespace(id=4, label='fixture', discord_username='old', proxy='')
         db = MagicMock()
+        db.query.return_value.all.return_value = []
         token = 'fictional-route-credential'
-        with patch.object(api, '_get_account', return_value=account), patch(
-                'app.worker.stop_gateway', new_callable=AsyncMock) as stop:
-            checked, saved = await asyncio.gather(
-                api.check_token(api.TokenCheckIn(token=token), user, db),
-                api.patch_account(4, api.AccountPatch(token=token), user, db))
-        self.assertIsNone(checked['valid'])
+        with patch.object(api, '_get_account', return_value=account), \
+                patch.object(api, 'effective_account_proxy', return_value=''):
+            first = await self.start(api.check_token(api.TokenCheckIn(token=token), user, db))
+            second = asyncio.create_task(api.patch_account(4, api.AccountPatch(token=token), user, db))
+            checked, saved = await self.finish(first, second)
+        self.assertTrue(checked['valid'])
         self.assertEqual(saved['id'], 4)
-        self.assertEqual(account.token_enc, 'OLD_CIPHERTEXT')
-        self.assertTrue(account.token_quarantined)
-        self.assertEqual(len(self.calls), 0)
-        stop.assert_awaited_once_with(4, force=True)
+        self.assertEqual(len(self.calls), 1)
         db.commit.assert_called_once()
 
-    async def test_local_storage_does_not_claim_a_credential_is_valid(self):
+    async def test_rejected_identity_is_not_saved_by_add_route(self):
+        self.result = {'error': 401, 'message': 'fixture rejected',
+                       'auth_failure': True, 'source': 'upstream'}
         user = SimpleNamespace(id=1, is_admin=True)
         db = MagicMock()
-        db.add.side_effect = lambda account: setattr(account, 'id', 123)
         token = 'fictional-route-credential'
         with patch.object(api, '_require_active_license'):
-            result = await api.add_account(api.AccountIn(label='fixture', token=token), user, db)
-        stored = db.add.call_args.args[0]
-        self.assertIsNone(stored.token_valid)
-        self.assertEqual(stored.token_enc, '')
-        self.assertEqual(api._dec_token(stored.pending_token_enc), token)
-        self.assertEqual(result['credential_state'], 'stored_locally')
-        self.assertEqual(len(self.calls), 0)
+            first = await self.start(api.check_token(api.TokenCheckIn(token=token), user, db))
+            second = asyncio.create_task(api.add_account(api.AccountIn(label='fixture', token=token), user, db))
+            checked, error = await self.finish(first, second, exceptions=True)
+        self.assertIs(checked['valid'], False)
+        self.assertIsInstance(error, HTTPException)
+        self.assertEqual(error.status_code, 400)
+        self.assertEqual(len(self.calls), 1)
+        db.add.assert_not_called()
+        db.commit.assert_not_called()
 
 
 if __name__ == '__main__':

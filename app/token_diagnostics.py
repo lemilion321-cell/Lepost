@@ -52,7 +52,7 @@ def trace_token(token, event, *, origin='unspecified', account_id=None,
     # Diagnostics must never prevent an operation or leak an exception's details.
     try:
         record = {
-            'event': event if event in {'begin', 'response', 'saved', 'quarantined', 'gateway_ready', 'gateway_closed'} else 'other',
+            'event': event if event in {'begin', 'response', 'saved', 'gateway_ready', 'gateway_closed'} else 'other',
             'token_ref': token_reference(token),
             'origin': origin if origin in _ORIGINS else 'unspecified',
         }

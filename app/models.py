@@ -66,9 +66,6 @@ class Account(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     label: Mapped[str] = mapped_column(String(64))
     token_enc: Mapped[str] = mapped_column(Text)
-    # Pending browser credentials are encrypted but never exposed to a client.
-    pending_token_enc: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
-    token_quarantined: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("FALSE"), nullable=False)
     token_valid: Mapped[Optional[bool]] = mapped_column(Boolean)
     token_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     proxy: Mapped[str] = mapped_column(String(255), default="")
@@ -289,10 +286,6 @@ def _migrate():
     if "accounts" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("accounts")}
         with engine.begin() as con:
-            if "pending_token_enc" not in cols:
-                con.execute(text("ALTER TABLE accounts ADD COLUMN pending_token_enc TEXT NOT NULL DEFAULT ''"))
-            if "token_quarantined" not in cols:
-                con.execute(text("ALTER TABLE accounts ADD COLUMN token_quarantined BOOLEAN NOT NULL DEFAULT FALSE"))
             if "deleted_at" not in cols:
                 if engine.dialect.name != 'sqlite':
                     raise RuntimeError("Jalankan scripts/prepare_account_removal.py sebelum restart LePost.")
