@@ -414,10 +414,10 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         try:
             slow = await _channel_slowmode(dc, cfg["channel_id"])
         except _DeliveryBlocked as blocked:
-            _record_credential_rejection(acc, blocked.result, checked_at)
             if is_credential_rejection(blocked.result):
+                _record_credential_rejection(acc, blocked.result, checked_at)
                 return _INVALID_TOKEN
-            return _ROUTE_BLOCKED
+            slow = 0.0
         gap = max(slow + 2.0, MIN_DELAY_SEC)
 
         # Cek apakah akun ini masih cooldown di channel ini
