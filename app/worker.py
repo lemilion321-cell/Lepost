@@ -92,25 +92,20 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
                 )
             """))
             row = db.execute(
-                _sql_text("SELECT anchor_ts, anchor_turn, step_sec FROM owner_wave_state WHERE owner_id = :oid"),
+                _sql_text("SELECT anchor_ts, anchor_turn FROM owner_wave_state WHERE owner_id = :oid"),
                 {"oid": owner_id},
             ).fetchone()
-            if not row or abs(float(row[2]) - step) > 1.0:
-                cur_turn = int(row[1]) if row else 0
+            if not row:
                 db.execute(
                     _sql_text("""
                         INSERT INTO owner_wave_state (owner_id, anchor_ts, anchor_turn, step_sec)
-                        VALUES (:oid, :ts, :turn, :step)
-                        ON CONFLICT (owner_id) DO UPDATE
-                        SET anchor_ts = EXCLUDED.anchor_ts,
-                            anchor_turn = EXCLUDED.anchor_turn,
-                            step_sec = EXCLUDED.step_sec
+                        VALUES (:oid, :ts, 0, :step)
                     """),
-                    {"oid": owner_id, "ts": now, "turn": cur_turn, "step": step},
+                    {"oid": owner_id, "ts": now, "step": step},
                 )
                 db.commit()
-                return cur_turn
-            anchor_ts, anchor_turn, _ = float(row[0]), int(row[1]), float(row[2])
+                return 0
+            anchor_ts, anchor_turn = float(row[0]), int(row[1])
             elapsed_waves = int(max(0.0, now - anchor_ts) // step)
             return anchor_turn + elapsed_waves
     except Exception:
