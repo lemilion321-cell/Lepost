@@ -115,6 +115,74 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
     except Exception:
         return int(now // step)
 
+def _get_query_owner_id(q_id: int) -> int | None:
+    """Ambil owner_id dari query via akun pertama bypass_data."""
+    db = SessionLocal()
+    try:
+        q = db.get(Query, q_id)
+        if not q:
+            return None
+        try:
+            targets = json.loads(q.bypass_data or "[]")
+        except ValueError:
+            return None
+        if not targets:
+            return None
+        acc = db.get(Account, targets[0].get("account_id"))
+        return acc.owner_id if acc else None
+    except Exception:
+        return None
+    finally:
+        db.close()
+
+def _initial_wait(q_id: int, delay_sec: float) -> float:
+    # FIX-429: sisa cooldown sejak last_run
+    db = SessionLocal()
+    try:
+        q = db.get(Query, q_id)
+        if not q or not q.last_run:
+            return 0.0
+        return max(0.0, delay_sec - (utcnow() - q.last_run).total_seconds())
+    except Exception:
+        return 0.0
+    finally:
+        db.close()
+
+def _load_cfg(q_id: int):
+    """Snapshot config query (session pendek, ga ditahan selama sleep). None = query udah dihapus."""
+    db = SessionLocal()
+    try:
+        q = db.get(Query, q_id)
+        if not q:
+            return None
+        try:
+            targets = json.loads(q.bypass_data or "[]")
+        except ValueError:
+            targets = []
+        active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
+        targets = [target for target in targets if target.get('account_id') in active_ids]
+        try:
+            embed = json.loads(q.embed_json or "{}")
+        except ValueError:
+            embed = {}
+        n = max(len(targets), 1) if q.query_type == "bypass" else 1
+        import random as _random
+        base_delay = max(float(q.delay_min or 1) * 60.0 / n, MIN_DELAY_SEC)
+        rand_sec = float(getattr(q, 'delay_random_min', 0) or 0) * 60.0
+        delay = base_delay + _random.uniform(0, rand_sec) if rand_sec > 0 else base_delay
+        return {
+            "id": q.id, "type": q.query_type, "status": q.status, "targets": targets,
+            "content": q.content or "", "embed": embed if isinstance(embed, dict) else {},
+            "webhook": q.webhook_url or "", "channel_id": q.channel_id,
+            "channel_name": (q.channel_name or "").lstrip("#"), "delay_sec": delay,
+            "typing_sim": bool(getattr(q, "typing_sim", False)),
+            "last_run": q.last_run,
+            "last_turn": int(getattr(q, "last_turn", 0) or 0),
+        }
+    finally:
+        db.close()
+
+
 def _load_acc(acc_id):
     db = SessionLocal()
     try:
