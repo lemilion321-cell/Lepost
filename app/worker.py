@@ -665,11 +665,26 @@ async def run_query_loop(q_id: int):
                         done_set = set()
                         _bypass_pending[owner_id] = done_set
                     already_done_this_turn = (q_id in done_set)
+                    if already_done_this_turn:
+                        total = _bypass_total.get(owner_id, 0)
+                        if total > 0 and len(done_set) >= total:
+                            _global_turn[owner_id] = cur_turn + 1
+                            _bypass_pending[owner_id] = set()
+                            _bypass_turn_started.pop(owner_id, None)
+                            cur_turn = _global_turn[owner_id]
+                            already_done_this_turn = False
 
                 if already_done_this_turn:
-                    # Channel ini sudah selesai di putaran akun sekarang; tunggu channel lain selesai dulu
-                    await asyncio.sleep(3)
+                    next_wave_at = _bypass_turn_started.get(owner_id, 0)
+                    if next_wave_at > time.time():
+                        await asyncio.sleep(min(3.0, next_wave_at - time.time()))
+                    else:
+                        await asyncio.sleep(2.0)
                     continue
+
+                async with lock:
+                    if owner_id not in _bypass_turn_started or _bypass_turn_started[owner_id] <= time.time():
+                        _bypass_turn_started[owner_id] = time.time()
 
                 attempted = await _post_once(cfg, cur_turn)
 
@@ -681,14 +696,14 @@ async def run_query_loop(q_id: int):
                                 done_set = set()
                                 _bypass_pending[owner_id] = done_set
                             done_set.add(q_id)
-                            active_bp_ids = {
-                                qid_k for qid_k, q_cfg in _running_cfg.items()
-                                if q_cfg.get("owner_id") == owner_id and q_cfg.get("type") == "bypass"
-                            } if "_running_cfg" in globals() else set()
-                            total = len(active_bp_ids) if active_bp_ids else _bypass_total.get(owner_id, 0)
+                            total = _bypass_total.get(owner_id, 0)
                             if total > 0 and len(done_set) >= total:
                                 _global_turn[owner_id] = cur_turn + 1
                                 _bypass_pending[owner_id] = set()
+                                wave_start = _bypass_turn_started.get(owner_id, time.time())
+                                elapsed_wave = max(0.0, time.time() - wave_start)
+                                remaining_wave = max(1.0, float(cfg["delay_sec"]) - elapsed_wave)
+                                _bypass_turn_started[owner_id] = time.time() + remaining_wave
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
