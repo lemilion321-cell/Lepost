@@ -73,7 +73,8 @@ MIN_DELAY_SEC = 5.0
 
 _global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
 _bypass_pending: dict = {}
-_bypass_turn_started: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
+_bypass_turn_started: dict = {}
+_channel_turn: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
 _bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
 _bypass_lock:    dict = {}   # {uid: asyncio.Lock}
 _bypass_advance: dict = {}   # {uid: asyncio.Event}
@@ -657,54 +658,10 @@ async def run_query_loop(q_id: int):
             # _global_turn[uid] hanya naik setelah SEMUA query aktif selesai 1 giliran.
             # _bypass_done[uid][turn] = jumlah query yang sudah selesai giliran ini.
             if owner_id is not None and cfg["type"] == "bypass":
-                lock = _bp_lock(owner_id)
-
-                async with lock:
-                    cur_turn = _global_turn.get(owner_id, 0)
-                    done_set = _bypass_pending.setdefault(owner_id, set())
-                    if not isinstance(done_set, set):
-                        done_set = set()
-                        _bypass_pending[owner_id] = done_set
-                    already_done_this_turn = (q_id in done_set)
-                    if already_done_this_turn:
-                        total = _bypass_total.get(owner_id, 0)
-                        if total > 0 and len(done_set) >= total:
-                            _global_turn[owner_id] = cur_turn + 1
-                            _bypass_pending[owner_id] = set()
-                            _bypass_turn_started.pop(owner_id, None)
-                            cur_turn = _global_turn[owner_id]
-                            already_done_this_turn = False
-
-                if already_done_this_turn:
-                    next_wave_at = _bypass_turn_started.get(owner_id, 0)
-                    if next_wave_at > time.time():
-                        await asyncio.sleep(min(3.0, next_wave_at - time.time()))
-                    else:
-                        await asyncio.sleep(2.0)
-                    continue
-
-                async with lock:
-                    if owner_id not in _bypass_turn_started or _bypass_turn_started[owner_id] <= time.time():
-                        _bypass_turn_started[owner_id] = time.time()
-
+                cur_turn = _channel_turn.get(q_id, 0)
                 attempted = await _post_once(cfg, cur_turn)
-
                 if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
-                    async with lock:
-                        if _global_turn.get(owner_id, 0) == cur_turn:
-                            done_set = _bypass_pending.setdefault(owner_id, set())
-                            if not isinstance(done_set, set):
-                                done_set = set()
-                                _bypass_pending[owner_id] = done_set
-                            done_set.add(q_id)
-                            total = _bypass_total.get(owner_id, 0)
-                            if total > 0 and len(done_set) >= total:
-                                _global_turn[owner_id] = cur_turn + 1
-                                _bypass_pending[owner_id] = set()
-                                wave_start = _bypass_turn_started.get(owner_id, time.time())
-                                elapsed_wave = max(0.0, time.time() - wave_start)
-                                remaining_wave = max(1.0, float(cfg["delay_sec"]) - elapsed_wave)
-                                _bypass_turn_started[owner_id] = time.time() + remaining_wave
+                    _channel_turn[q_id] = cur_turn + 1
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
