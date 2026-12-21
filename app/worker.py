@@ -74,7 +74,8 @@ MIN_DELAY_SEC = 5.0
 _global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
 _bypass_pending: dict = {}
 _bypass_turn_started: dict = {}
-_channel_turn: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
+_channel_turn: dict = {}
+_account_send_locks: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
 _bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
 _bypass_lock:    dict = {}   # {uid: asyncio.Lock}
 _bypass_advance: dict = {}   # {uid: asyncio.Event}
@@ -436,9 +437,14 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
             return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
-        log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
-        res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
-        log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
+        acc_lock = _account_send_locks.setdefault(acc_id, asyncio.Lock())
+        async with acc_lock:
+            if not _posting_allowed(qid):
+                return False
+            log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
+            res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+            log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
+            await asyncio.sleep(random.uniform(3.0, 7.0))
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
         if isinstance(res, dict) and res.get("error") == 429:
