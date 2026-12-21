@@ -183,6 +183,147 @@ def _load_cfg(q_id: int):
         db.close()
 
 
+def _load_channel_turn(q_id: int) -> int:
+    if q_id in _channel_turn:
+        return _channel_turn[q_id]
+    try:
+        import sqlite3
+        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
+            row = conn.execute("SELECT turn FROM query_turn_state WHERE q_id = ?", (q_id,)).fetchone()
+            val = int(row[0]) if row else 0
+            _channel_turn[q_id] = val
+            return val
+    except Exception:
+        return 0
+
+def _save_channel_turn(q_id: int, turn: int) -> None:
+    _channel_turn[q_id] = turn
+    try:
+        import sqlite3
+        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
+            conn.execute("INSERT INTO query_turn_state (q_id, turn) VALUES (?, ?) ON CONFLICT(q_id) DO UPDATE SET turn=excluded.turn", (q_id, turn))
+            conn.commit()
+    except Exception:
+        pass
+
+def _bp_lock(uid: int) -> asyncio.Lock:
+    if uid not in _bypass_lock:
+        _bypass_lock[uid] = asyncio.Lock()
+    return _bypass_lock[uid]
+
+def _bp_event(uid: int) -> asyncio.Event:
+    if uid not in _bypass_advance:
+        _bypass_advance[uid] = asyncio.Event()
+    return _bypass_advance[uid]
+
+def _account_channel_cooldown_remaining(acc_id: int, ch_id: str) -> float:
+    """Sisa cooldown akun ini di channel ini (detik). 0 = sudah boleh kirim."""
+    db = SessionLocal()
+    try:
+        row = db.query(ChannelState).filter_by(
+            account_id=acc_id,
+            channel_id=str(ch_id)
+        ).first()
+        if row is None or row.next_allowed_at is None:
+            return 0.0
+        remaining = (row.next_allowed_at - utcnow()).total_seconds()
+        return max(0.0, remaining)
+    except Exception:
+        return 0.0
+    finally:
+        db.close()
+
+def _claim_account_channel(acc_id: int, ch_id: str, gap_sec: float) -> bool:
+    """Cek apakah akun ini boleh kirim ke channel ini sekarang.
+    True = boleh kirim, False = akun ini baru posting ke channel ini (cooldown belum habis)."""
+    db = SessionLocal()
+    try:
+        now = utcnow()
+        until = now + timedelta(seconds=max(float(gap_sec), MIN_DELAY_SEC))
+        row = db.query(ChannelState).filter_by(
+            account_id=acc_id,
+            channel_id=str(ch_id)
+        ).first()
+        
+        if row is None:
+            # Belum pernah posting, buat record baru
+            db.add(ChannelState(
+                account_id=acc_id,
+                channel_id=str(ch_id),
+                next_allowed_at=until
+            ))
+            try:
+                db.commit()
+                return True
+            except Exception:
+                db.rollback()
+                return False
+        
+        # Cek apakah cooldown sudah habis
+        if row.next_allowed_at is None or row.next_allowed_at <= now:
+            # Boleh posting, update cooldown baru
+            row.next_allowed_at = until
+            db.commit()
+            return True
+        else:
+            # Masih cooldown
+            return False
+    except Exception:
+        db.rollback()
+        log.warning("Gagal claim account %s channel %s, kirim tetap dilanjutkan", acc_id, ch_id, exc_info=True)
+        return True
+    finally:
+        db.close()
+
+def _set_account_channel_cooldown(acc_id: int, ch_id: str, seconds: float):
+    """Tandai akun ini tidak boleh kirim ke channel ini selama N detik (mis. abis kena 429)."""
+    db = SessionLocal()
+    try:
+        until = utcnow() + timedelta(seconds=max(float(seconds), 1.0))
+        row = db.query(ChannelState).filter_by(
+            account_id=acc_id,
+            channel_id=str(ch_id)
+        ).first()
+        
+        if row is None:
+            db.add(ChannelState(
+                account_id=acc_id,
+                channel_id=str(ch_id),
+                next_allowed_at=until
+            ))
+        else:
+            row.next_allowed_at = until
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+async def _channel_slowmode(dc: Discord, ch_id) -> float:
+    """Slowmode asli channel dari Discord (detik). 0 kalau gagal dibaca."""
+    res = await dc.get_channel(ch_id)
+    if is_access_blocked(res) or is_credential_rejection(res):
+        raise _DeliveryBlocked(res)
+    if not isinstance(res, dict) or "error" in res:
+        return 0.0
+    try:
+        return float(res.get("rate_limit_per_user") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+def _log(qid, level: str, msg: str):
+    db = SessionLocal()
+    try:
+        db.add(Log(query_id=qid, level=level, message=str(msg)[:1000]))
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
 def _load_acc(acc_id):
     db = SessionLocal()
     try:
