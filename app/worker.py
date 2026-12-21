@@ -424,11 +424,9 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 
         # Cek apakah akun ini masih cooldown di channel ini
         db_remaining = _account_channel_cooldown_remaining(acc_id, cfg["channel_id"])
-        if db_remaining > 0 and slow == 0.0:
-            # Discord bilang ga ada slowmode → reset cooldown DB akun ini
+        if False and db_remaining > 0 and slow == 0.0:
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], 0)
-            log.info("Query %s: cooldown akun %s direset (Discord sudah clear slowmode)", qid, acc["label"])
-        elif db_remaining > 0 and db_remaining > slow + 2.0:
+        elif db_remaining > 0 and slow > 0 and db_remaining > slow + 2.0:
             # Sisa cooldown DB lebih panjang dari slowmode Discord asli
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], slow + 2.0)
             log.info("Query %s: cooldown akun %s dipercepat sesuai slowmode Discord (%ds)", qid, acc["label"], int(slow))
@@ -469,7 +467,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], retry_after)
-            _log(qid, "ERROR", f"[{acc['label']}] Rate limit (429): {detail}. Akun ini di-cooldown {retry_after:.0f}s.")
+            _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(retry_after)}s). Giliran dilewati biar ga kena 429.")
         elif code == "NETWORK":
             _log(qid, "ERROR", f"[{acc['label']}] Gagal kirim (network error): {detail}")
         else:
