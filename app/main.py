@@ -275,6 +275,18 @@ async def lifespan(app: FastAPI):
 
     profile_task = asyncio.create_task(backfill_account_profiles())
     await start_all_gateways()
+    try:
+        from app.models import Query
+        from app.worker import run_query_loop
+        with SessionLocal() as db:
+            active_qids = [q.id for q in db.query(Query).filter(Query.status == "active").all()]
+        for qid in active_qids:
+            if qid not in app.state.tasks or app.state.tasks[qid].done():
+                app.state.tasks[qid] = asyncio.create_task(run_query_loop(qid))
+        if active_qids:
+            log.info("Auto-resumed %s active queries on startup.", len(active_qids))
+    except Exception as _re:
+        log.warning("Gagal auto-resume query aktif saat startup: %s", _re)
     reply_task = asyncio.create_task(auto_reply_manager())
     rpc_permission_task = asyncio.create_task(sync_gateway_rpc_permissions())
     try:
