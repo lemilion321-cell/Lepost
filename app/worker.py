@@ -557,12 +557,11 @@ async def run_query_loop(q_id: int):
                     token_changed = True
                 last_token_hash[aid] = cur_hash
             if token_changed:
-                log.info("Query %s: token berubah, re-validasi & reset cooldown", q_id)
-                validated = False
-                first = True
+                log.info("Query %s: token berubah, melanjutkan jadwal tanpa re-validasi massal", q_id)
+                validated = True
 
-            # Validasi token sekali saat pertama kali aktif (beri jeda acak agar tidak membanjiri Cloudflare bersamaan)
-            if not validated:
+            # Lewati tembakan massal GET /users/@me saat startup/ganti token (token sudah divalidasi saat simpan)
+            if False and not validated:
                 await asyncio.sleep(random.uniform(1.0, 12.0))
                 targets = cfg.get("targets", [])
                 if targets:
