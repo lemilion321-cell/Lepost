@@ -80,28 +80,34 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
     step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
     now = time.time()
     try:
-        import sqlite3
-        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
-            conn.execute("""
+        from sqlalchemy import text as _sql_text
+        with SessionLocal() as db:
+            db.execute(_sql_text("""
                 CREATE TABLE IF NOT EXISTS owner_wave_state (
                     owner_id INTEGER PRIMARY KEY,
-                    anchor_ts REAL NOT NULL,
+                    anchor_ts DOUBLE PRECISION NOT NULL,
                     anchor_turn INTEGER NOT NULL,
-                    step_sec REAL NOT NULL
+                    step_sec DOUBLE PRECISION NOT NULL
                 )
-            """)
-            row = conn.execute(
-                "SELECT anchor_ts, anchor_turn, step_sec FROM owner_wave_state WHERE owner_id = ?",
-                (owner_id,),
+            """))
+            row = db.execute(
+                _sql_text("SELECT anchor_ts, anchor_turn, step_sec FROM owner_wave_state WHERE owner_id = :oid"),
+                {"oid": owner_id},
             ).fetchone()
             if not row or abs(float(row[2]) - step) > 1.0:
                 cur_turn = int(row[1]) if row else 0
-                conn.execute(
-                    "INSERT INTO owner_wave_state (owner_id, anchor_ts, anchor_turn, step_sec) VALUES (?, ?, ?, ?) "
-                    "ON CONFLICT(owner_id) DO UPDATE SET anchor_ts=excluded.anchor_ts, anchor_turn=excluded.anchor_turn, step_sec=excluded.step_sec",
-                    (owner_id, now, cur_turn, step),
+                db.execute(
+                    _sql_text("""
+                        INSERT INTO owner_wave_state (owner_id, anchor_ts, anchor_turn, step_sec)
+                        VALUES (:oid, :ts, :turn, :step)
+                        ON CONFLICT (owner_id) DO UPDATE
+                        SET anchor_ts = EXCLUDED.anchor_ts,
+                            anchor_turn = EXCLUDED.anchor_turn,
+                            step_sec = EXCLUDED.step_sec
+                    """),
+                    {"oid": owner_id, "ts": now, "turn": cur_turn, "step": step},
                 )
-                conn.commit()
+                db.commit()
                 return cur_turn
             anchor_ts, anchor_turn, _ = float(row[0]), int(row[1]), float(row[2])
             elapsed_waves = int(max(0.0, now - anchor_ts) // step)
