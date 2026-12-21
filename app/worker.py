@@ -75,6 +75,31 @@ _global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
 _bypass_pending: dict = {}
 _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
+
+def _load_channel_turn(q_id: int) -> int:
+    if q_id in _channel_turn:
+        return _channel_turn[q_id]
+    try:
+        import sqlite3
+        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
+            row = conn.execute("SELECT turn FROM query_turn_state WHERE q_id = ?", (q_id,)).fetchone()
+            val = int(row[0]) if row else 0
+            _channel_turn[q_id] = val
+            return val
+    except Exception:
+        return 0
+
+def _save_channel_turn(q_id: int, turn: int) -> None:
+    _channel_turn[q_id] = turn
+    try:
+        import sqlite3
+        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
+            conn.execute("INSERT INTO query_turn_state (q_id, turn) VALUES (?, ?) ON CONFLICT(q_id) DO UPDATE SET turn=excluded.turn", (q_id, turn))
+            conn.commit()
+    except Exception:
+        pass
 _account_send_locks: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
 _bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
 _bypass_lock:    dict = {}   # {uid: asyncio.Lock}
@@ -664,10 +689,10 @@ async def run_query_loop(q_id: int):
             # _global_turn[uid] hanya naik setelah SEMUA query aktif selesai 1 giliran.
             # _bypass_done[uid][turn] = jumlah query yang sudah selesai giliran ini.
             if owner_id is not None and cfg["type"] == "bypass":
-                cur_turn = _channel_turn.get(q_id, 0)
+                cur_turn = _load_channel_turn(q_id)
                 attempted = await _post_once(cfg, cur_turn)
                 if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
-                    _channel_turn[q_id] = cur_turn + 1
+                    _save_channel_turn(q_id, cur_turn + 1)
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
