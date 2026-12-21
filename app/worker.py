@@ -561,8 +561,9 @@ async def run_query_loop(q_id: int):
                 validated = False
                 first = True
 
-            # Validasi token sekali saat pertama kali aktif
+            # Validasi token sekali saat pertama kali aktif (beri jeda acak agar tidak membanjiri Cloudflare bersamaan)
             if not validated:
+                await asyncio.sleep(random.uniform(1.0, 12.0))
                 targets = cfg.get("targets", [])
                 if targets:
                     all_ok = True
@@ -589,7 +590,10 @@ async def run_query_loop(q_id: int):
                             validation_pending = True
                             _log(q_id, "INFO", f"[{acc['label']}] Validasi belum berhasil. Pengiriman ditunda sampai giliran validasi berikutnya.")
                     if not all_ok:
-                        # Pause rejected access without turning it into credential failure.
+                        if blocked_route:
+                            _log(q_id, "INFO", "Validasi rute dibatasi Cloudflare sementara; menunggu 60 detik sebelum mencoba lagi.")
+                            await asyncio.sleep(60)
+                            continue
                         db = SessionLocal()
                         try:
                             q = db.get(Query, q_id)
@@ -598,8 +602,7 @@ async def run_query_loop(q_id: int):
                                 db.commit()
                         finally:
                             db.close()
-                        _log(q_id, "INFO", "Query dijeda karena rute/akses diblokir; akun tidak dinonaktifkan. Tinjau sebelum memulai lagi."
-                             if blocked_route else "Query dihentikan karena validasi akun tidak berhasil.")
+                        _log(q_id, "INFO", "Query dihentikan karena validasi akun tidak berhasil.")
                         _mark_worker(q_id, "stopped")
                         return
                     if validation_pending:
@@ -666,7 +669,11 @@ async def run_query_loop(q_id: int):
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
 
-            if attempted in (_INVALID_TOKEN, _ROUTE_BLOCKED):
+            if attempted == _ROUTE_BLOCKED:
+                _log(q_id, "INFO", "Cloudflare / rute membatasi sementara; menunggu 60 detik sebelum mencoba lagi.")
+                await asyncio.sleep(60)
+                continue
+            if attempted == _INVALID_TOKEN:
                 db = SessionLocal()
                 try:
                     q = db.get(Query, q_id)
@@ -675,8 +682,7 @@ async def run_query_loop(q_id: int):
                         db.commit()
                 finally:
                     db.close()
-                _log(q_id, "INFO", "Query dijeda karena rute/akses diblokir; status token tidak diubah. Tinjau sebelum memulai lagi."
-                     if attempted == _ROUTE_BLOCKED else "Query dihentikan otomatis karena token tidak valid.")
+                _log(q_id, "INFO", "Query dihentikan otomatis karena token tidak valid.")
                 _mark_worker(q_id, "stopped")
                 return
             _touch(q_id, turn=_global_turn.get(owner_id, 0) if owner_id else 0)
