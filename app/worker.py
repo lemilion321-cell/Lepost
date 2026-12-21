@@ -75,6 +75,7 @@ _global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
 _bypass_pending: dict = {}
 _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
+_account_send_locks: dict = {}
 
 def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
     step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
