@@ -76,228 +76,38 @@ _bypass_pending: dict = {}
 _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
 
-def _load_channel_turn(q_id: int) -> int:
-    if q_id in _channel_turn:
-        return _channel_turn[q_id]
+def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
+    step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
+    now = time.time()
     try:
         import sqlite3
         with sqlite3.connect("/var/www/Lepost/data.db") as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
-            row = conn.execute("SELECT turn FROM query_turn_state WHERE q_id = ?", (q_id,)).fetchone()
-            val = int(row[0]) if row else 0
-            _channel_turn[q_id] = val
-            return val
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS owner_wave_state (
+                    owner_id INTEGER PRIMARY KEY,
+                    anchor_ts REAL NOT NULL,
+                    anchor_turn INTEGER NOT NULL,
+                    step_sec REAL NOT NULL
+                )
+            """)
+            row = conn.execute(
+                "SELECT anchor_ts, anchor_turn, step_sec FROM owner_wave_state WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()
+            if not row or abs(float(row[2]) - step) > 1.0:
+                cur_turn = int(row[1]) if row else 0
+                conn.execute(
+                    "INSERT INTO owner_wave_state (owner_id, anchor_ts, anchor_turn, step_sec) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(owner_id) DO UPDATE SET anchor_ts=excluded.anchor_ts, anchor_turn=excluded.anchor_turn, step_sec=excluded.step_sec",
+                    (owner_id, now, cur_turn, step),
+                )
+                conn.commit()
+                return cur_turn
+            anchor_ts, anchor_turn, _ = float(row[0]), int(row[1]), float(row[2])
+            elapsed_waves = int(max(0.0, now - anchor_ts) // step)
+            return anchor_turn + elapsed_waves
     except Exception:
-        return 0
-
-def _save_channel_turn(q_id: int, turn: int) -> None:
-    _channel_turn[q_id] = turn
-    try:
-        import sqlite3
-        with sqlite3.connect("/var/www/Lepost/data.db") as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS query_turn_state (q_id INTEGER PRIMARY KEY, turn INTEGER NOT NULL DEFAULT 0)")
-            conn.execute("INSERT INTO query_turn_state (q_id, turn) VALUES (?, ?) ON CONFLICT(q_id) DO UPDATE SET turn=excluded.turn", (q_id, turn))
-            conn.commit()
-    except Exception:
-        pass
-_account_send_locks: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
-_bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
-_bypass_lock:    dict = {}   # {uid: asyncio.Lock}
-_bypass_advance: dict = {}   # {uid: asyncio.Event}
-
-
-def _bp_lock(uid: int) -> asyncio.Lock:
-    if uid not in _bypass_lock:
-        _bypass_lock[uid] = asyncio.Lock()
-    return _bypass_lock[uid]
-
-
-def _bp_event(uid: int) -> asyncio.Event:
-    if uid not in _bypass_advance:
-        _bypass_advance[uid] = asyncio.Event()
-    return _bypass_advance[uid]
-
-
-def _get_query_owner_id(q_id: int) -> int | None:
-    """Ambil owner_id dari query via akun pertama bypass_data."""
-    db = SessionLocal()
-    try:
-        q = db.get(Query, q_id)
-        if not q:
-            return None
-        try:
-            targets = json.loads(q.bypass_data or "[]")
-        except ValueError:
-            return None
-        if not targets:
-            return None
-        acc = db.get(Account, targets[0].get("account_id"))
-        return acc.owner_id if acc else None
-    except Exception:
-        return None
-    finally:
-        db.close()
-RETRY_SLEEP_MAX = 900.0  # detik maksimal nunggu di tempat waktu kena slowmode
-
-
-def _initial_wait(q_id: int, delay_sec: float) -> float:
-    # FIX-429: sisa cooldown sejak last_run
-    db = SessionLocal()
-    try:
-        q = db.get(Query, q_id)
-        if not q or not q.last_run:
-            return 0.0
-        return max(0.0, delay_sec - (utcnow() - q.last_run).total_seconds())
-    except Exception:
-        return 0.0
-    finally:
-        db.close()
-
-
-def _account_channel_cooldown_remaining(acc_id: int, ch_id: str) -> float:
-    """Sisa cooldown akun ini di channel ini (detik). 0 = sudah boleh kirim."""
-    db = SessionLocal()
-    try:
-        row = db.query(ChannelState).filter_by(
-            account_id=acc_id,
-            channel_id=str(ch_id)
-        ).first()
-        if row is None or row.next_allowed_at is None:
-            return 0.0
-        remaining = (row.next_allowed_at - utcnow()).total_seconds()
-        return max(0.0, remaining)
-    except Exception:
-        return 0.0
-    finally:
-        db.close()
-
-
-def _claim_account_channel(acc_id: int, ch_id: str, gap_sec: float) -> bool:
-    """Cek apakah akun ini boleh kirim ke channel ini sekarang.
-    True = boleh kirim, False = akun ini baru posting ke channel ini (cooldown belum habis)."""
-    db = SessionLocal()
-    try:
-        now = utcnow()
-        until = now + timedelta(seconds=max(float(gap_sec), MIN_DELAY_SEC))
-        row = db.query(ChannelState).filter_by(
-            account_id=acc_id,
-            channel_id=str(ch_id)
-        ).first()
-        
-        if row is None:
-            # Belum pernah posting, buat record baru
-            db.add(ChannelState(
-                account_id=acc_id,
-                channel_id=str(ch_id),
-                next_allowed_at=until
-            ))
-            try:
-                db.commit()
-                return True
-            except Exception:
-                db.rollback()
-                return False
-        
-        # Cek apakah cooldown sudah habis
-        if row.next_allowed_at is None or row.next_allowed_at <= now:
-            # Boleh posting, update cooldown baru
-            row.next_allowed_at = until
-            db.commit()
-            return True
-        else:
-            # Masih cooldown
-            return False
-    except Exception:
-        db.rollback()
-        log.warning("Gagal claim account %s channel %s, kirim tetap dilanjutkan", acc_id, ch_id, exc_info=True)
-        return True
-    finally:
-        db.close()
-
-
-def _set_account_channel_cooldown(acc_id: int, ch_id: str, seconds: float):
-    """Tandai akun ini tidak boleh kirim ke channel ini selama N detik (mis. abis kena 429)."""
-    db = SessionLocal()
-    try:
-        until = utcnow() + timedelta(seconds=max(float(seconds), 1.0))
-        row = db.query(ChannelState).filter_by(
-            account_id=acc_id,
-            channel_id=str(ch_id)
-        ).first()
-        
-        if row is None:
-            db.add(ChannelState(
-                account_id=acc_id,
-                channel_id=str(ch_id),
-                next_allowed_at=until
-            ))
-        else:
-            row.next_allowed_at = until
-        db.commit()
-    except Exception:
-        db.rollback()
-    finally:
-        db.close()
-
-
-async def _channel_slowmode(dc: Discord, ch_id) -> float:
-    """Slowmode asli channel dari Discord (detik). 0 kalau gagal dibaca."""
-    res = await dc.get_channel(ch_id)
-    if is_access_blocked(res) or is_credential_rejection(res):
-        raise _DeliveryBlocked(res)
-    if not isinstance(res, dict) or "error" in res:
-        return 0.0
-    try:
-        return float(res.get("rate_limit_per_user") or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _log(qid, level: str, msg: str):
-    db = SessionLocal()
-    try:
-        db.add(Log(query_id=qid, level=level, message=str(msg)[:1000]))
-        db.commit()
-    except Exception:
-        db.rollback()
-    finally:
-        db.close()
-
-
-def _load_cfg(q_id: int):
-    """Snapshot config query (session pendek, ga ditahan selama sleep). None = query udah dihapus."""
-    db = SessionLocal()
-    try:
-        q = db.get(Query, q_id)
-        if not q:
-            return None
-        try:
-            targets = json.loads(q.bypass_data or "[]")
-        except ValueError:
-            targets = []
-        active_ids = {aid for aid, in db.query(Account.id).filter(Account.id.in_([target.get('account_id') for target in targets]), Account.deleted_at.is_(None)).all()}
-        targets = [target for target in targets if target.get('account_id') in active_ids]
-        try:
-            embed = json.loads(q.embed_json or "{}")
-        except ValueError:
-            embed = {}
-        n = max(len(targets), 1) if q.query_type == "bypass" else 1
-        import random as _random
-        base_delay = max(float(q.delay_min or 1) * 60.0 / n, MIN_DELAY_SEC)
-        rand_sec = float(getattr(q, 'delay_random_min', 0) or 0) * 60.0
-        delay = base_delay + _random.uniform(0, rand_sec) if rand_sec > 0 else base_delay
-        return {
-            "id": q.id, "type": q.query_type, "status": q.status, "targets": targets,
-            "content": q.content or "", "embed": embed if isinstance(embed, dict) else {},
-            "webhook": q.webhook_url or "", "channel_id": q.channel_id,
-            "channel_name": (q.channel_name or "").lstrip("#"), "delay_sec": delay,
-            "typing_sim": bool(getattr(q, "typing_sim", False)),
-            "last_run": q.last_run,
-            "last_turn": int(getattr(q, "last_turn", 0) or 0),
-        }
-    finally:
-        db.close()
-
+        return int(now // step)
 
 def _load_acc(acc_id):
     db = SessionLocal()
@@ -689,10 +499,8 @@ async def run_query_loop(q_id: int):
             # _global_turn[uid] hanya naik setelah SEMUA query aktif selesai 1 giliran.
             # _bypass_done[uid][turn] = jumlah query yang sudah selesai giliran ini.
             if owner_id is not None and cfg["type"] == "bypass":
-                cur_turn = _load_channel_turn(q_id)
+                cur_turn = _get_global_wave_turn(owner_id, cfg["delay_sec"])
                 attempted = await _post_once(cfg, cur_turn)
-                if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
-                    _save_channel_turn(q_id, cur_turn + 1)
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
