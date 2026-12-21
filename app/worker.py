@@ -72,7 +72,8 @@ MIN_DELAY_SEC = 5.0
 #   4. Tunggu event advance kalau cur_turn != global_turn (semua query satu giliran)
 
 _global_turn:    dict = {}   # {uid: int}  — indeks akun aktif
-_bypass_pending: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
+_bypass_pending: dict = {}
+_bypass_turn_started: dict = {}   # {uid: int}  — jumlah query yang sudah selesai giliran ini
 _bypass_total:   dict = {}   # {uid: int}  — total query bypass aktif milik user ini
 _bypass_lock:    dict = {}   # {uid: asyncio.Lock}
 _bypass_advance: dict = {}   # {uid: asyncio.Event}
@@ -736,7 +737,7 @@ async def run_query_loop(q_id: int):
             _mark_worker(q_id, "stopped")
             return
         except Exception as e:
-            log.warning("Worker error (query %s)", q_id)
+            log.exception("Worker error (query %s): %s", q_id, e)
             _log(q_id, "ERROR", "Worker error; detail sensitif disembunyikan.")
             _mark_worker(q_id, "error", "Worker error")
             await asyncio.sleep(10)
