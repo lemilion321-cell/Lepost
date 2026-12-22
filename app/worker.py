@@ -77,8 +77,38 @@ _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
 _account_send_locks: dict = {}
 
+_owner_base_step_cache: dict = {}
+
+def _get_owner_base_step(owner_id: int, fallback_step: float) -> float:
+    now = time.time()
+    cached = _owner_base_step_cache.get(owner_id)
+    if cached and (now - cached[1]) < 60.0:
+        return cached[0]
+    try:
+        with SessionLocal() as db:
+            rows = db.query(Query.delay_min, Query.delay_random_min).filter(
+                Query.owner_id == owner_id,
+                Query.query_type == "bypass",
+                Query.status == "active",
+            ).all()
+            steps = []
+            for d_min, d_rand in rows:
+                s = max(float(d_min or 0) * 60.0 + float(d_rand or 0) * 60.0, float(MIN_DELAY_SEC))
+                if s > 0:
+                    steps.append(s)
+            if steps:
+                steps.sort()
+                # Ambil nilai umum (kuartil bawah/median) agar seluruh channel milik owner mengikuti 1 gelombang akun yang sama
+                chosen = steps[len(steps) // 3]
+                _owner_base_step_cache[owner_id] = (chosen, now)
+                return chosen
+    except Exception:
+        pass
+    return fallback_step
+
 def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
-    step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
+    fallback = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
+    step = _get_owner_base_step(owner_id, fallback)
     now = time.time()
     try:
         from sqlalchemy import text as _sql_text
