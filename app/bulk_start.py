@@ -1,12 +1,14 @@
 """Sequential activation only. Posting cadence remains owned by existing workers."""
 import asyncio
+import random
 import logging
 
 from fastapi import HTTPException
 
 from app.models import SessionLocal, User
 
-START_GAP_SECONDS = 10
+START_GAP_MIN = 3.0
+START_GAP_MAX = 5.0
 _jobs = {}
 _tasks = {}
 
@@ -39,7 +41,7 @@ async def _activate(uid, query_type, ids, job):
     try:
         for index, qid in enumerate(ids):
             if index:
-                await asyncio.sleep(START_GAP_SECONDS)
+                await asyncio.sleep(random.uniform(START_GAP_MIN, START_GAP_MAX))
             with SessionLocal() as db:
                 user = db.get(User, uid)
                 if not user or user.is_suspended:
