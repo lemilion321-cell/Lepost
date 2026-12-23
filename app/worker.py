@@ -76,6 +76,7 @@ _bypass_pending: dict = {}
 _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
 _account_send_locks: dict = {}
+RETRY_SLEEP_MAX = 15.0
 
 def _get_owner_majority_step(owner_id: int, fallback: float) -> float:
     try:
@@ -542,15 +543,15 @@ async def _post_once(cfg: dict, turn: int) -> bool:
             if not _posting_allowed(qid):
                 return False
             res = None
-            for _attempt in range(3):
+            for _attempt in range(4):
                 log.info("Query %s: mencoba kirim ke #%s (slow=%ss, attempt=%s)", qid, chan, int(slow), _attempt + 1)
                 res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
                 _err_str = str(res.get("error", "")) if isinstance(res, dict) else ""
                 _code_val = res.get("code") if isinstance(res, dict) else None
                 if isinstance(res, dict) and res.get("ok"):
                     break
-                if (_code_val in (502, 503, 504) or "network" in _err_str.lower() or "timeout" in _err_str.lower() or "koneksi" in _err_str.lower()) and _attempt < 2:
-                    await asyncio.sleep(random.uniform(3.0, 6.0))
+                if (_code_val in (502, 503, 504) or "network" in _err_str.lower() or "timeout" in _err_str.lower() or "koneksi" in _err_str.lower()) and _attempt < 3:
+                    await asyncio.sleep(random.uniform(5.0, 8.0))
                     continue
                 break
             log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
