@@ -2683,7 +2683,7 @@ async function refreshBulkStart(type) {
     progress.hidden = !job.active && (!job.total || (job.completed === job.total && !job.failed));
     if (!job.active && !progress.hidden) progress.textContent = `Antrean ${label} berhenti: ${job.completed}/${job.total} diproses · ${job.failed} gagal`;
     if (job.active) {
-      progress.textContent = `Memulai ${label} ${job.completed}/${job.total} · jeda 10 detik antaraktivasi`;
+      progress.textContent = `Memulai ${label} ${job.completed}/${job.total} · jeda 3-5 detik antaraktivasi`;
       toggleBtn(`btn-toggle-${type}`, true);
       if (!bulkStartPolls[type]) bulkStartPolls[type] = setInterval(() => refreshBulkStart(type), 2000);
     } else {
