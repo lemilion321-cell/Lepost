@@ -77,38 +77,10 @@ _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
 _account_send_locks: dict = {}
 
-_owner_base_step_cache: dict = {}
-
-def _get_owner_base_step(owner_id: int, fallback_step: float) -> float:
-    now = time.time()
-    cached = _owner_base_step_cache.get(owner_id)
-    if cached and (now - cached[1]) < 60.0:
-        return cached[0]
-    try:
-        with SessionLocal() as db:
-            rows = db.query(Query.delay_min, Query.delay_random_min).filter(
-                Query.owner_id == owner_id,
-                Query.query_type == "bypass",
-                Query.status == "active",
-            ).all()
-            steps = []
-            for d_min, d_rand in rows:
-                s = max(float(d_min or 0) * 60.0 + float(d_rand or 0) * 60.0, float(MIN_DELAY_SEC))
-                if s > 0:
-                    steps.append(s)
-            if steps:
-                steps.sort()
-                # Ambil nilai umum (kuartil bawah/median) agar seluruh channel milik owner mengikuti 1 gelombang akun yang sama
-                chosen = steps[len(steps) // 3]
-                _owner_base_step_cache[owner_id] = (chosen, now)
-                return chosen
-    except Exception:
-        pass
-    return fallback_step
-
 def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
-    fallback = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
-    step = _get_owner_base_step(owner_id, fallback)
+    raw_step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
+    # Kelompokkan ke kelipatan menit terdekat agar selisih acak beberapa detik tetap dalam 1 gelombang
+    step = float(max(round(raw_step / 60.0) * 60.0, float(MIN_DELAY_SEC)))
     now = time.time()
     try:
         from sqlalchemy import text as _sql_text
@@ -130,6 +102,7 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
                     _sql_text("""
                         INSERT INTO owner_wave_state (owner_id, anchor_ts, anchor_turn, step_sec)
                         VALUES (:oid, :ts, 0, :step)
+                        ON CONFLICT (owner_id) DO NOTHING
                     """),
                     {"oid": owner_id, "ts": now, "step": step},
                 )
@@ -517,10 +490,20 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         async with acc_lock:
             if not _posting_allowed(qid):
                 return False
-            log.info("Query %s: mencoba kirim ke #%s (slow=%ss)", qid, chan, int(slow))
-            res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+            res = None
+            for _attempt in range(3):
+                log.info("Query %s: mencoba kirim ke #%s (slow=%ss, attempt=%s)", qid, chan, int(slow), _attempt + 1)
+                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+                _err_str = str(res.get("error", "")) if isinstance(res, dict) else ""
+                _code_val = res.get("code") if isinstance(res, dict) else None
+                if isinstance(res, dict) and res.get("ok"):
+                    break
+                if (_code_val in (502, 503, 504) or "network" in _err_str.lower() or "timeout" in _err_str.lower() or "koneksi" in _err_str.lower()) and _attempt < 2:
+                    await asyncio.sleep(random.uniform(3.0, 6.0))
+                    continue
+                break
             log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
-            await asyncio.sleep(random.uniform(3.0, 7.0))
+            await asyncio.sleep(random.uniform(1.5, 3.0) if cfg.get("type") == "bypass" else random.uniform(3.0, 7.0))
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
         if isinstance(res, dict) and res.get("error") == 429:
