@@ -535,8 +535,16 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 
         # Anti-dobel per AKUN: cek apakah akun ini boleh posting ke channel ini
         if not _claim_account_channel(acc_id, cfg["channel_id"], gap):
-            _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
-            return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
+            rem_wait = _account_channel_cooldown_remaining(acc_id, cfg["channel_id"])
+            if cfg.get("type") == "bypass" and 0 < rem_wait <= 600:
+                log.info("Query %s: [%s] menunggu sisa slowmode %.0fs di #%s agar tidak dilewati", qid, acc["label"], rem_wait, chan)
+                await asyncio.sleep(rem_wait + 1.5)
+                if not _posting_allowed(qid):
+                    return False
+                _claim_account_channel(acc_id, cfg["channel_id"], gap)
+            else:
+                _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
+                return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
         acc_lock = _account_send_locks.setdefault(acc_id, asyncio.Lock())
         async with acc_lock:
