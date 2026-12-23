@@ -77,10 +77,29 @@ _bypass_turn_started: dict = {}
 _channel_turn: dict = {}
 _account_send_locks: dict = {}
 
-def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
+def _get_owner_majority_step(owner_id: int, fallback: float) -> float:
+    try:
+        with SessionLocal() as db:
+            rows = db.query(Query.delay_min, Query.delay_random_min).filter(
+                Query.owner_id == owner_id,
+                Query.query_type == "bypass",
+                Query.status == "active",
+            ).all()
+            counts = {}
+            for d_min, d_rand in rows:
+                raw = max(float(d_min or 0) * 60.0 + float(d_rand or 0) * 60.0, float(MIN_DELAY_SEC))
+                bucket = float(max(round(raw / 60.0) * 60.0, float(MIN_DELAY_SEC)))
+                counts[bucket] = counts.get(bucket, 0) + 1
+            if counts:
+                return max(counts.items(), key=lambda kv: kv[1])[0]
+    except Exception:
+        pass
+    return fallback
+
+def _get_global_wave_turn(owner_id: int, delay_sec: float, q_id: int = None) -> int:
     raw_step = max(float(delay_sec or 60.0), float(MIN_DELAY_SEC))
-    # Kelompokkan ke kelipatan menit terdekat agar selisih acak beberapa detik tetap dalam 1 gelombang
     step = float(max(round(raw_step / 60.0) * 60.0, float(MIN_DELAY_SEC)))
+    maj_step = _get_owner_majority_step(owner_id, step)
     now = time.time()
     try:
         from sqlalchemy import text as _sql_text
@@ -104,13 +123,45 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float) -> int:
                         VALUES (:oid, :ts, 0, :step)
                         ON CONFLICT (owner_id) DO NOTHING
                     """),
-                    {"oid": owner_id, "ts": now, "step": step},
+                    {"oid": owner_id, "ts": now, "step": maj_step},
                 )
                 db.commit()
-                return 0
-            anchor_ts, anchor_turn = float(row[0]), int(row[1])
-            elapsed_waves = int(max(0.0, now - anchor_ts) // step)
-            return anchor_turn + elapsed_waves
+                base_turn = 0
+            else:
+                anchor_ts, anchor_turn = float(row[0]), int(row[1])
+                base_turn = anchor_turn + int(max(0.0, now - anchor_ts) // maj_step)
+
+            # Jika channel punya interval khusus (mis. 6 jam / 3600s berbeda dari mayoritas 20m / 1200s),
+            # simpan urutannya di query_special_turn agar wajib maju +1 urut (3->4->5->6->7->8) tiap post!
+            if abs(step - maj_step) > 60.0 and q_id is not None:
+                db.execute(_sql_text("""
+                    CREATE TABLE IF NOT EXISTS query_special_turn (
+                        q_id INTEGER PRIMARY KEY,
+                        cur_turn INTEGER NOT NULL,
+                        last_post_ts DOUBLE PRECISION NOT NULL
+                    )
+                """))
+                srow = db.execute(
+                    _sql_text("SELECT cur_turn, last_post_ts FROM query_special_turn WHERE q_id = :qid"),
+                    {"qid": q_id},
+                ).fetchone()
+                if not srow:
+                    db.execute(
+                        _sql_text("INSERT INTO query_special_turn (q_id, cur_turn, last_post_ts) VALUES (:qid, :t, 0)"),
+                        {"qid": q_id, "t": base_turn},
+                    )
+                    db.commit()
+                    return base_turn
+                cur_t, last_ts = int(srow[0]), float(srow[1])
+                if last_ts > 0 and (now - last_ts) >= (step * 0.75):
+                    cur_t += 1
+                    db.execute(
+                        _sql_text("UPDATE query_special_turn SET cur_turn = :t, last_post_ts = 0 WHERE q_id = :qid"),
+                        {"t": cur_t, "qid": q_id},
+                    )
+                    db.commit()
+                return cur_t
+            return base_turn
     except Exception:
         return int(now // step)
 
@@ -674,7 +725,16 @@ async def run_query_loop(q_id: int):
                 # Set validated=True SETELAH validasi selesai tanpa exception
                 validated = True
 
-            wait_sec = _initial_wait(q_id, cfg["delay_sec"]) if first else cfg["delay_sec"]
+            if first:
+                wait_sec = _initial_wait(q_id, cfg["delay_sec"])
+            elif owner_id is not None and cfg["type"] == "bypass":
+                # Sinkronkan target bangun ke kelipatan gelombang agar semua channel hanya berselisih beberapa detik
+                _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
+                _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
+                _rem_wave = _step_s - (time.time() % _step_s)
+                wait_sec = _rem_wave if 30.0 <= _rem_wave <= _step_s else _step_s
+            else:
+                wait_sec = cfg["delay_sec"]
             if wait_sec > 0:
                 # Tidur dalam potongan kecil supaya bisa deteksi stop
                 elapsed = 0.0
@@ -723,8 +783,19 @@ async def run_query_loop(q_id: int):
             # _global_turn[uid] hanya naik setelah SEMUA query aktif selesai 1 giliran.
             # _bypass_done[uid][turn] = jumlah query yang sudah selesai giliran ini.
             if owner_id is not None and cfg["type"] == "bypass":
-                cur_turn = _get_global_wave_turn(owner_id, cfg["delay_sec"])
+                cur_turn = _get_global_wave_turn(owner_id, cfg["delay_sec"], q_id=q_id)
                 attempted = await _post_once(cfg, cur_turn)
+                if attempted and attempted not in (_INVALID_TOKEN, _ROUTE_BLOCKED):
+                    try:
+                        from sqlalchemy import text as _sql_text
+                        with SessionLocal() as db:
+                            db.execute(
+                                _sql_text("UPDATE query_special_turn SET last_post_ts = :ts WHERE q_id = :qid"),
+                                {"ts": time.time(), "qid": q_id},
+                            )
+                            db.commit()
+                    except Exception:
+                        pass
             else:
                 cur_turn = 0
                 attempted = await _post_once(cfg, cur_turn)
