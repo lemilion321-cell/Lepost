@@ -546,7 +546,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
                 _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
                 return True  # turn naik, nunggu delay normal sebelum coba akun berikutnya
 
-        acc_lock = _account_send_locks.setdefault(acc_id, asyncio.Lock())
+        acc_lock = _account_send_locks.setdefault((cfg.get("type", "auto"), acc_id), asyncio.Lock())
         async with acc_lock:
             if not _posting_allowed(qid):
                 return False
@@ -735,7 +735,10 @@ async def run_query_loop(q_id: int):
                 validated = True
 
             if first:
-                wait_sec = _initial_wait(q_id, cfg["delay_sec"])
+                if cfg.get("type") == "auto" and not cfg.get("last_run"):
+                    wait_sec = 0.0
+                else:
+                    wait_sec = _initial_wait(q_id, cfg["delay_sec"])
             elif owner_id is not None and cfg["type"] == "bypass":
                 # Sinkronkan target bangun ke kelipatan gelombang agar semua channel hanya berselisih beberapa detik
                 _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
