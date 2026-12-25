@@ -555,8 +555,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
                 log.info("Query %s: mencoba kirim ke #%s (slow=%ss, attempt=%s)", qid, chan, int(slow), _attempt + 1)
                 res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
                 _err_str = str(res.get("error", "")) if isinstance(res, dict) else ""
-                _code_val = res.get("code") if isinstance(res, dict) else None
-                if isinstance(res, dict) and res.get("ok"):
+                _code_val = res.get("error") if isinstance(res, dict) else None
+                if isinstance(res, dict) and "error" not in res:
                     break
                 if (_code_val in (502, 503, 504) or "network" in _err_str.lower() or "timeout" in _err_str.lower() or "koneksi" in _err_str.lower()) and _attempt < 3:
                     await asyncio.sleep(random.uniform(5.0, 8.0))
@@ -567,12 +567,16 @@ async def _post_once(cfg: dict, turn: int) -> bool:
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
         if isinstance(res, dict) and res.get("error") == 429:
-            wait = float(res.get("retry_after") or 5) + 1.0
+            wait = float(res.get("retry_after") or 5) + 1.5
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], wait)
-            if wait <= RETRY_SLEEP_MAX:
-                _log(qid, "INFO", f"[{acc['label']}] Kena slowmode di #{chan}, nunggu {wait:.0f}s lalu kirim ulang.")
+            max_wait = 600.0 if cfg.get("type") == "bypass" else RETRY_SLEEP_MAX
+            if wait <= max_wait and _posting_allowed(qid):
+                log.info("Query %s: [%s] kena 429 sisa %.0fs di #%s, menunggu lalu kirim ulang", qid, acc["label"], wait, chan)
                 await asyncio.sleep(wait)
-                res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+                if _posting_allowed(qid):
+                    res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+                    if isinstance(res, dict) and "error" not in res:
+                        _claim_account_channel(acc_id, cfg["channel_id"], gap)
 
     if res.get('error') == 'CANCELLED':
         return False
@@ -592,16 +596,6 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], retry_after)
-            if cfg.get("type") == "bypass" and 0 < retry_after <= 600:
-                log.info("Query %s: [%s] kena 429 sisa %.0fs di #%s, menunggu lalu kirim ulang", qid, acc["label"], retry_after, chan)
-                await asyncio.sleep(retry_after + 1.5)
-                if _posting_allowed(qid):
-                    retry_res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
-                    if isinstance(retry_res, dict) and retry_res.get("ok"):
-                        _claim_account_channel(acc_id, cfg["channel_id"], gap)
-                        _record_credential_rejection(acc, retry_res, checked_at, authenticated=True)
-                        _log(qid, "SUCCESS", f"[{acc['label']}] Sukses ke #{chan}")
-                        return True
             _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(retry_after)}s). Giliran dilewati biar ga kena 429.")
         elif code == "NETWORK":
             _log(qid, "ERROR", f"[{acc['label']}] Gagal kirim (network error): {detail}")
