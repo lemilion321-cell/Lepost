@@ -497,7 +497,8 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         return False
 
     if cfg["type"] == "bypass":
-        target = targets[turn % len(targets)]
+        ordered_targets = sorted(targets, key=lambda t: int(t.get("account_id") or 0)) if cfg.get("type") == "bypass" else targets
+        target = ordered_targets[turn % len(ordered_targets)]
         txt = target.get("content", "")
     else:
         target = targets[0]
