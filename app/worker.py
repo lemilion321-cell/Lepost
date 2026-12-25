@@ -739,7 +739,7 @@ async def run_query_loop(q_id: int):
                 validated = True
 
             if first:
-                if cfg.get("type") == "auto" and not cfg.get("last_run"):
+                if not cfg.get("last_run"):
                     wait_sec = 0.0
                 else:
                     wait_sec = _initial_wait(q_id, cfg["delay_sec"])
