@@ -592,6 +592,16 @@ async def _post_once(cfg: dict, turn: int) -> bool:
         elif code == 429:
             retry_after = float(res.get("retry_after") or 5)
             _set_account_channel_cooldown(acc_id, cfg["channel_id"], retry_after)
+            if cfg.get("type") == "bypass" and 0 < retry_after <= 600:
+                log.info("Query %s: [%s] kena 429 sisa %.0fs di #%s, menunggu lalu kirim ulang", qid, acc["label"], retry_after, chan)
+                await asyncio.sleep(retry_after + 1.5)
+                if _posting_allowed(qid):
+                    retry_res = await dc.send(cfg["channel_id"], txt, cfg["embed"], typing_sim=cfg.get("typing_sim", False), can_send=lambda: _posting_allowed(qid))
+                    if isinstance(retry_res, dict) and retry_res.get("ok"):
+                        _claim_account_channel(acc_id, cfg["channel_id"], gap)
+                        _record_credential_rejection(acc, retry_res, checked_at, authenticated=True)
+                        _log(qid, "SUCCESS", f"[{acc['label']}] Sukses ke #{chan}")
+                        return True
             _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(retry_after)}s). Giliran dilewati biar ga kena 429.")
         elif code == "NETWORK":
             _log(qid, "ERROR", f"[{acc['label']}] Gagal kirim (network error): {detail}")
