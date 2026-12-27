@@ -564,7 +564,7 @@ async def _post_once(cfg: dict, turn: int) -> bool:
                     continue
                 break
             log.info("Query %s: hasil kirim -> %s", qid, res.get("error", "OK") if isinstance(res, dict) else res)
-            await asyncio.sleep(random.uniform(1.5, 3.0) if cfg.get("type") == "bypass" else random.uniform(3.0, 7.0))
+            await asyncio.sleep(random.uniform(2.0, 3.0) if cfg.get("type") == "bypass" else random.uniform(3.0, 7.0))
 
         # Kena slowmode: tunggu sesuai retry_after lalu kirim ulang sekali
         if isinstance(res, dict) and res.get("error") == 429:
@@ -757,7 +757,7 @@ async def run_query_loop(q_id: int):
                 _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
                 _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
                 _rem_wave = _step_s - (time.time() % _step_s)
-                wait_sec = _rem_wave if (_step_s * 0.70) <= _rem_wave <= _step_s else (_rem_wave + _step_s)
+                wait_sec = _rem_wave if 60.0 <= _rem_wave <= _step_s else _step_s
             else:
                 wait_sec = cfg["delay_sec"]
             if wait_sec > 0:
