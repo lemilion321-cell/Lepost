@@ -102,6 +102,7 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float, q_id: int = None) -> 
     step = float(max(round(raw_step / 60.0) * 60.0, float(MIN_DELAY_SEC)))
     maj_step = _get_owner_majority_step(owner_id, step)
     now = time.time()
+    wave_slot = int(now // maj_step)
     try:
         from sqlalchemy import text as _sql_text
         with SessionLocal() as db:
@@ -124,16 +125,16 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float, q_id: int = None) -> 
                         VALUES (:oid, :ts, 0, :step)
                         ON CONFLICT (owner_id) DO NOTHING
                     """),
-                    {"oid": owner_id, "ts": now, "step": maj_step},
+                    {"oid": owner_id, "ts": float(wave_slot * maj_step), "step": maj_step},
                 )
                 db.commit()
                 base_turn = 0
             else:
-                anchor_ts, anchor_turn = float(row[0]), int(row[1])
-                base_turn = anchor_turn + int(max(0.0, now - anchor_ts) // maj_step)
+                anchor_slot = int(float(row[0]) // maj_step)
+                anchor_turn = int(row[1])
+                base_turn = anchor_turn + max(0, wave_slot - anchor_slot)
 
-            # Jika channel punya interval khusus (mis. 6 jam / 3600s berbeda dari mayoritas 20m / 1200s),
-            # simpan urutannya di query_special_turn agar wajib maju +1 urut (3->4->5->6->7->8) tiap post!
+            # Channel dengan interval khusus (mis. 6 jam / 3600s) naik urut +1 setiap kali post
             if abs(step - maj_step) > 60.0 and q_id is not None:
                 db.execute(_sql_text("""
                     CREATE TABLE IF NOT EXISTS query_special_turn (
@@ -164,7 +165,8 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float, q_id: int = None) -> 
                 return cur_t
             return base_turn
     except Exception:
-        return int(now // step)
+        return wave_slot
+
 
 def _get_query_owner_id(q_id: int) -> int | None:
     """Ambil owner_id dari query via akun pertama bypass_data."""
@@ -749,11 +751,11 @@ async def run_query_loop(q_id: int):
                     _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
                     _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
                     _rem_wave = _step_s - (time.time() % _step_s)
-                    wait_sec = _rem_wave if 15.0 <= _rem_wave <= _step_s else _step_s
+                    wait_sec = _rem_wave if 60.0 <= _rem_wave <= _step_s else _step_s
                 else:
                     wait_sec = _initial_wait(q_id, cfg["delay_sec"])
             elif owner_id is not None and cfg["type"] == "bypass":
-                # Sinkronkan target bangun ke kelipatan gelombang agar semua channel hanya berselisih beberapa detik
+                # Selaraskan bangun tidur ke tepat awal slot gelombang berikutnya
                 _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
                 _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
                 _rem_wave = _step_s - (time.time() % _step_s)
