@@ -733,6 +733,9 @@ async def run_query_loop(q_id: int):
                         _mark_worker(q_id, "stopped")
                         return
                     if validation_pending:
+                        if cfg.get("type") == "auto":
+                            await asyncio.sleep(15.0)
+                            continue
                         # Keep the normal schedule; never post on an unconfirmed check.
                         await asyncio.sleep(max(float(cfg['delay_sec']), MIN_DELAY_SEC))
                         continue
