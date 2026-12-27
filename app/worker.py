@@ -136,35 +136,6 @@ def _get_global_wave_turn(owner_id: int, delay_sec: float, q_id: int = None) -> 
                 anchor_turn = int(row[1])
                 base_turn = anchor_turn + max(0, wave_slot - anchor_slot)
 
-            # Channel dengan interval khusus (mis. 6 jam / 3600s) naik urut +1 setiap kali post
-            if abs(step - maj_step) > 60.0 and q_id is not None:
-                db.execute(_sql_text("""
-                    CREATE TABLE IF NOT EXISTS query_special_turn (
-                        q_id INTEGER PRIMARY KEY,
-                        cur_turn INTEGER NOT NULL,
-                        last_post_ts DOUBLE PRECISION NOT NULL
-                    )
-                """))
-                srow = db.execute(
-                    _sql_text("SELECT cur_turn, last_post_ts FROM query_special_turn WHERE q_id = :qid"),
-                    {"qid": q_id},
-                ).fetchone()
-                if not srow:
-                    db.execute(
-                        _sql_text("INSERT INTO query_special_turn (q_id, cur_turn, last_post_ts) VALUES (:qid, :t, 0)"),
-                        {"qid": q_id, "t": base_turn},
-                    )
-                    db.commit()
-                    return base_turn
-                cur_t, last_ts = int(srow[0]), float(srow[1])
-                if last_ts > 0 and (now - last_ts) >= (step * 0.75):
-                    cur_t += 1
-                    db.execute(
-                        _sql_text("UPDATE query_special_turn SET cur_turn = :t, last_post_ts = 0 WHERE q_id = :qid"),
-                        {"t": cur_t, "qid": q_id},
-                    )
-                    db.commit()
-                return cur_t
             return base_turn
     except Exception:
         return wave_slot
