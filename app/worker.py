@@ -542,15 +542,6 @@ async def _post_once(cfg: dict, turn: int) -> bool:
                 await asyncio.sleep(rem_wait + 1.5)
                 if not _posting_allowed(qid):
                     return False
-                _oid = _get_query_owner_id(qid)
-                if _oid is not None:
-                    _latest_turn = _get_global_wave_turn(_oid, cfg["delay_sec"], q_id=qid)
-                    target = ordered_targets[_latest_turn % len(ordered_targets)]
-                    acc_id = target["account_id"]
-                    acc = _load_acc(acc_id)
-                    if not acc:
-                        return False
-                    txt = (target.get("content") or "").strip() or cfg["content"]
                 _claim_account_channel(acc_id, cfg["channel_id"], gap)
             else:
                 _log(qid, "INFO", f"[{acc['label']}] Akun ini baru posting ke #{chan} (slowmode {int(slow)}s). Giliran dilewati biar ga kena 429.")
@@ -758,7 +749,7 @@ async def run_query_loop(q_id: int):
                     _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
                     _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
                     _rem_wave = _step_s - (time.time() % _step_s)
-                    wait_sec = _rem_wave if 15.0 <= _rem_wave <= _step_s else 0.0
+                    wait_sec = _rem_wave if 15.0 <= _rem_wave <= _step_s else _step_s
                 else:
                     wait_sec = _initial_wait(q_id, cfg["delay_sec"])
             elif owner_id is not None and cfg["type"] == "bypass":
@@ -766,7 +757,7 @@ async def run_query_loop(q_id: int):
                 _raw_s = max(float(cfg["delay_sec"] or 60.0), float(MIN_DELAY_SEC))
                 _step_s = float(max(round(_raw_s / 60.0) * 60.0, float(MIN_DELAY_SEC)))
                 _rem_wave = _step_s - (time.time() % _step_s)
-                wait_sec = _rem_wave if 30.0 <= _rem_wave <= _step_s else _step_s
+                wait_sec = _rem_wave if (_step_s * 0.70) <= _rem_wave <= _step_s else (_rem_wave + _step_s)
             else:
                 wait_sec = cfg["delay_sec"]
             if wait_sec > 0:
