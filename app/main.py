@@ -106,7 +106,7 @@ async def manager_loop(app: FastAPI):
             for i, qid in enumerate(new_qids):
                 if i > 0:
                     _mark_scheduler("running")
-                    await asyncio.sleep(random.uniform(5, 10))  # stagger 5-10 detik per worker
+                    await asyncio.sleep(0.1)
                 tasks[qid] = asyncio.create_task(run_query_loop(qid))
             for qid in list(tasks.keys()):
                 if qid not in active_ids:

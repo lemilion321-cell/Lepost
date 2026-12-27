@@ -16,6 +16,8 @@ from app.discord_client import Discord, is_access_blocked, is_credential_rejecti
 from app.models import Account, Query, Log, User, UserLicense, SessionLocal, utcnow, ChannelState, effective_account_proxy, ProxyConfigurationError
 
 
+_bypass_total: dict = {}
+
 def _dec_token(enc: str) -> str:
     return decrypt_credential(enc)
 
